@@ -871,12 +871,17 @@ class DataManagerCore {
     });
   }
 
+  hasVoucherBatchHistory() {
+    return this.voucherBatches.size > 0;
+  }
+
   getVoucherBatches(limit = 50, options = {}) {
     const safeLimit = limit === "all"
       ? Number.POSITIVE_INFINITY
       : Math.min(100, Math.max(1, Number(limit) || 50));
     return Array.from(this.voucherBatches.values())
-      .map((batch) => {
+      .filter((batch) => !batch.deletedArchiveUsernames?.length || batch.vouchers.length > 0)
+      .map(({ deletedArchiveUsernames, ...batch }) => {
         if (!options.scope || options.scope === "all") return batch;
         const vouchers = (batch.vouchers || []).filter((voucher) => (
           options.scope === "archived" ? voucher.archived === true : voucher.archived !== true
@@ -900,7 +905,9 @@ class DataManagerCore {
 
   getVoucherBatch(batchId) {
     const batch = this.voucherBatches.get(String(batchId || ""));
-    return batch ? structuredClone(batch) : null;
+    if (!batch || (batch.deletedArchiveUsernames?.length && !batch.vouchers.length)) return null;
+    const { deletedArchiveUsernames, ...visibleBatch } = batch;
+    return structuredClone(visibleBatch);
   }
 
   async storeVoucherBatches(batches = []) {
@@ -911,7 +918,8 @@ class DataManagerCore {
       for (const batch of validBatches) {
         const batchId = String(batch.batchId);
         const existing = this.voucherBatches.get(batchId) || {};
-        const incoming = structuredClone(batch);
+        const { deletedArchiveUsernames, ...incoming } = structuredClone(batch);
+        const deletedUsernames = new Set(existing.deletedArchiveUsernames);
         const vouchersByUsername = new Map(
           (Array.isArray(existing.vouchers) ? existing.vouchers : [])
             .map((voucher) => [String(voucher.username || "").toLowerCase(), structuredClone(voucher)])
@@ -919,7 +927,7 @@ class DataManagerCore {
         );
         for (const voucher of incoming.vouchers) {
           const username = String(voucher.username || "").toLowerCase();
-          if (!username) continue;
+          if (!username || deletedUsernames.has(username)) continue;
           const previous = vouchersByUsername.get(username) || {};
           vouchersByUsername.set(username, {
             ...previous,
@@ -951,21 +959,28 @@ class DataManagerCore {
       const batch = this.voucherBatches.get(safeBatchId);
       if (!batch) throw new Error("Batch voucher tidak ditemukan di riwayat aplikasi.");
       const vouchers = Array.isArray(batch.vouchers) ? batch.vouchers : [];
+      const removedVoucher = vouchers.find((voucher) => (
+        String(voucher.username || "").toLowerCase() === safeUsername
+      ));
+      if (!removedVoucher) throw new Error("Voucher tidak ditemukan di batch yang dipilih.");
+
       const remainingVouchers = vouchers.filter((voucher) => (
         String(voucher.username || "").toLowerCase() !== safeUsername
       ));
-      if (remainingVouchers.length === vouchers.length) {
-        throw new Error("Voucher tidak ditemukan di batch yang dipilih.");
-      }
-
-      if (remainingVouchers.length === 0) {
+      // A sync that started before deletion may still return the archived voucher.
+      const deletedArchiveUsernames = removedVoucher.archived === true
+        ? [...(batch.deletedArchiveUsernames || []), safeUsername]
+        : batch.deletedArchiveUsernames;
+      if (remainingVouchers.length === 0 && !deletedArchiveUsernames?.length) {
         this.voucherBatches.delete(safeBatchId);
       } else {
         this.voucherBatches.set(safeBatchId, {
           ...batch,
+          ...(deletedArchiveUsernames?.length ? { deletedArchiveUsernames } : {}),
           vouchers: remainingVouchers,
           quantity: remainingVouchers.length,
           generationType: remainingVouchers.length === 1 ? "SINGLE" : "BULK",
+          disabledCount: remainingVouchers.filter((voucher) => voucher.disabled).length,
           updatedAt: new Date().toISOString(),
         });
       }

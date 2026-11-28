@@ -91,8 +91,9 @@ function registerVoucherRoutes({
       const stored = typeof dataManager.getVoucherBatches === "function"
         ? dataManager.getVoucherBatches(limit, { scope })
         : [];
-      if (stored.length > 0 || (typeof dataManager.getVoucherBatches === "function"
-        && dataManager.getVoucherBatches("all").length > 0)) {
+      const hasStoredHistory = dataManager.hasVoucherBatchHistory?.()
+        ?? (dataManager.getVoucherBatches?.("all").length > 0);
+      if (stored.length > 0 || hasStoredHistory) {
         activityLog.push("error", "voucher", "MikroTik tidak dapat dibaca; memakai riwayat voucher database", {
           error: error.message,
         });
@@ -143,9 +144,17 @@ function registerVoucherRoutes({
         throw error;
       }
 
-      const routerResult = await mikrotikService.deleteHotspotVoucher({ batchId, username });
+      const archived = storedVoucher.archived === true;
+      if (req.query.scope === "archived" && !archived) {
+        const error = new Error("Voucher ini masih aktif. Muat ulang riwayat voucher.");
+        error.statusCode = 409;
+        throw error;
+      }
+      const routerResult = archived
+        ? { removedUsers: 0, activeSessionsKilled: 0 }
+        : await mikrotikService.deleteHotspotVoucher({ batchId, username });
       const storageResult = await dataManager.removeVoucherFromBatch(batchId, username);
-      activityLog.push("info", "voucher", `Voucher ${username} dihapus`, {
+      activityLog.push("info", "voucher", `Voucher ${username} dihapus${archived ? " dari arsip" : ""}`, {
         batchId,
         username,
         removedFromRouter: routerResult.removedUsers > 0,

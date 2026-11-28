@@ -390,17 +390,38 @@ function createDashboardData() {
           const batchId = voucher?.batchId || this.voucherResult?.batchId;
           const username = voucher?.username;
           if (!batchId || !username) return;
+          const archived = voucher.archived === true;
           const returnToAllBatches = this.selectedVoucherBatchId === "ALL";
+          const path = `/api/mikrotik/voucher-batches/${encodeURIComponent(batchId)}/vouchers/${encodeURIComponent(username)}`;
           this.openDeleteConfirm({
-            title: "Hapus voucher?",
-            description: `Voucher "${username}" akan dihapus dari MikroTik dan riwayat batch. Jika voucher sedang digunakan, sesi hotspotnya akan diputus. Tindakan ini tidak bisa dibatalkan.`,
+            title: archived ? "Hapus dari arsip?" : "Hapus voucher?",
+            description: archived
+              ? `Voucher "${username}" akan dihapus permanen dari arsip. Catatan pendapatan tetap tersimpan.`
+              : `Voucher "${username}" akan dihapus dari MikroTik dan riwayat batch. Jika voucher sedang digunakan, sesi hotspotnya akan diputus. Tindakan ini tidak bisa dibatalkan.`,
             confirmLabel: "Hapus voucher",
             processingMessage: `Menghapus voucher ${username}...`,
+            fallbackFocusId: archived ? "voucher-tab-archived" : "",
             action: async () => {
-              const result = await this.api(
-                `/api/mikrotik/voucher-batches/${encodeURIComponent(batchId)}/vouchers/${encodeURIComponent(username)}`,
-                { method: "DELETE" }
-              );
+              const result = await this.api(archived ? `${path}?scope=archived` : path, { method: "DELETE" });
+              if (archived) {
+                const page = this.voucherPage;
+                this.voucherBatches = this.voucherBatches.flatMap((batch) => {
+                  if (batch.batchId !== batchId) return [batch];
+                  const vouchers = batch.vouchers.filter((item) => item.username.toLowerCase() !== username.toLowerCase());
+                  if (vouchers.length === 0) return [];
+                  return [{
+                    ...batch,
+                    vouchers,
+                    quantity: vouchers.length,
+                    generationType: vouchers.length === 1 ? "SINGLE" : "BULK",
+                    disabledCount: vouchers.filter((item) => item.disabled).length,
+                  }];
+                });
+                this.selectVoucherBatch(this.selectedVoucherBatchId);
+                this.setVoucherPage(page);
+                this.notify(`Voucher ${username} dihapus dari arsip.`);
+                return;
+              }
               await this.loadVoucherBatches({
                 silent: true,
                 batchId: returnToAllBatches ? "ALL" : (result.batchRemoved ? "ALL" : batchId),

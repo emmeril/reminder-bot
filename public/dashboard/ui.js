@@ -398,7 +398,7 @@ function createDashboardUi() {
           }
         },
 
-        openDeleteConfirm({ title, description, confirmLabel = "Hapus", processingMessage = "Memproses tindakan...", action }) {
+        openDeleteConfirm({ title, description, confirmLabel = "Hapus", processingMessage = "Memproses tindakan...", fallbackFocusId = "", action }) {
           const returnFocusElement = document.activeElement instanceof HTMLElement
             ? document.activeElement
             : null;
@@ -411,6 +411,7 @@ function createDashboardUi() {
             processingMessage,
             action,
             returnFocusElement,
+            fallbackFocusId,
           };
           this.clearFormError("deleteConfirm");
           document.body.classList.add("overflow-hidden");
@@ -418,7 +419,7 @@ function createDashboardUi() {
         },
 
         closeDeleteConfirm() {
-          const returnFocusElement = this.deleteConfirm.returnFocusElement;
+          const { returnFocusElement, fallbackFocusId } = this.deleteConfirm;
           this.deleteConfirm.open = false;
           this.deleteConfirm.loading = false;
           this.deleteConfirm.title = "";
@@ -427,10 +428,12 @@ function createDashboardUi() {
           this.deleteConfirm.processingMessage = "Memproses tindakan...";
           this.deleteConfirm.action = null;
           this.deleteConfirm.returnFocusElement = null;
+          this.deleteConfirm.fallbackFocusId = "";
           this.clearFormError("deleteConfirm");
           document.body.classList.remove("overflow-hidden");
           this.$nextTick(() => {
             if (returnFocusElement?.isConnected) returnFocusElement.focus();
+            else if (fallbackFocusId) document.getElementById(fallbackFocusId)?.focus();
           });
         },
 

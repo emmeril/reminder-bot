@@ -1737,7 +1737,7 @@ test("menu voucher mendukung pembuatan satu akun dan batch", async () => {
   assert.match(html, /@click="copyVoucherCredentials\(\)"/);
   assert.match(html, /@click="printVouchers\(\)"/);
   assert.match(html, /@click="printRewardVouchers\(\)"/);
-  assert.match(html, /@click="removeVoucher\(voucher\)"/);
+  assert.match(html, /<button type="button" @click="removeVoucher\(voucher\)"/);
   assert.match(html, /@click="resetVoucherDevice\(voucher\)"/);
   assert.match(html, /getVoucherDeviceLabel\(voucher\)/);
   assert.match(html, /:aria-label="'Hapus voucher ' \+ voucher\.username"/);
@@ -2046,6 +2046,40 @@ test("ikon X voucher membuka konfirmasi lalu menghapus akun dari MikroTik dan ri
   assert.equal(statsReloaded, true);
   assert.equal(usersReloaded, true);
   assert.equal(notification, "Voucher voucher-hapus berhasil dihapus.");
+});
+
+test("hapus voucher arsip memperbarui daftar tanpa meminta data ke MikroTik", async () => {
+  const app = createDashboardApp();
+  const batchId = "batch-arsip";
+  app.voucherBatches = [{
+    batchId,
+    vouchers: [{ username: "voucher lama", archived: true }, { username: "voucher aktif" }],
+  }];
+  app.selectVoucherTab("archived");
+  app.selectVoucherBatch(batchId);
+
+  let confirmation;
+  app.openDeleteConfirm = (options) => { confirmation = options; };
+  app.api = async (url, options) => {
+    assert.equal(url, "/api/mikrotik/voucher-batches/batch-arsip/vouchers/voucher%20lama?scope=archived");
+    assert.equal(options.method, "DELETE");
+    return { batchRemoved: false, remaining: 1 };
+  };
+  app.loadVoucherBatches = async () => assert.fail("Riwayat arsip tidak perlu disinkronkan");
+  app.loadHotspotUsers = async () => assert.fail("Akun hotspot tidak perlu dimuat ulang");
+  app.loadVoucherStats = async () => assert.fail("Statistik voucher tidak perlu dimuat ulang");
+  let notification;
+  app.notify = (message) => { notification = message; };
+
+  app.removeVoucher(app.voucherBatchVouchers[0]);
+
+  assert.equal(confirmation.title, "Hapus dari arsip?");
+  assert.match(confirmation.description, /Catatan pendapatan tetap tersimpan/);
+  await confirmation.action();
+  assert.equal(app.selectedVoucherBatchId, "ALL");
+  assert.equal(app.voucherBatchVouchers.length, 0);
+  assert.deepEqual(app.voucherBatches[0].vouchers, [{ username: "voucher aktif" }]);
+  assert.equal(notification, "Voucher voucher lama dihapus dari arsip.");
 });
 
 test("reset perangkat voucher melepas MAC melalui konfirmasi dan memuat ulang batch", async () => {

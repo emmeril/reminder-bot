@@ -518,6 +518,57 @@ test("API voucher memisahkan arsip dan mempertahankannya ketika MikroTik tidak t
   assert.equal(invalid.status, 400);
 });
 
+test("API hapus arsip bekerja saat MikroTik offline dan arsip tidak kembali setelah sinkronisasi", async () => {
+  const { DataManager } = require("../src/app");
+  CONFIG.WEB_API_KEY = "test-api-key";
+  const manager = new DataManager({ push() {} });
+  const archivedBatch = { batchId: "batch-arsip", vouchers: [
+    { username: "voucher-lama", password: "rahasia", archived: true },
+  ] };
+  const activeBatch = { batchId: "batch-baru", vouchers: [{ username: "voucher-lama", password: "rahasia-baru" }] };
+  const usage = { id: "penjualan-lama", batchId: "batch-arsip", username: "voucher-lama", amount: 5000 };
+  await manager.storeVoucherBatches([archivedBatch, activeBatch]);
+  manager.voucherRevenueEntries.set(usage.id, usage);
+  let routerDeletes = 0;
+  let connected = false;
+  const baseUrl = await startServer({
+    getVoucherBatch: (...args) => manager.getVoucherBatch(...args),
+    getVoucherBatches: (...args) => manager.getVoucherBatches(...args),
+    hasVoucherBatchHistory: () => manager.hasVoucherBatchHistory(),
+    storeVoucherBatches: (...args) => manager.storeVoucherBatches(...args),
+    removeVoucherFromBatch: (...args) => manager.removeVoucherFromBatch(...args),
+  }, {}, {
+    getHotspotVoucherBatches: async () => {
+      if (!connected) throw new Error("MikroTik offline");
+      return [archivedBatch, { ...archivedBatch, vouchers: [{ username: "Voucher-Lama" }] }];
+    },
+    deleteHotspotVoucher: async () => {
+      routerDeletes += 1;
+      throw new Error("MikroTik offline");
+    },
+  });
+  const headers = { "x-api-key": CONFIG.WEB_API_KEY };
+  const archivedUrl = (batchId) => `${baseUrl}/api/mikrotik/voucher-batches/${batchId}/vouchers/voucher-lama?scope=archived`;
+  const activeResponse = await fetch(archivedUrl("batch-baru"), { method: "DELETE", headers });
+  assert.equal(activeResponse.status, 409);
+
+  const response = await fetch(archivedUrl("batch-arsip"), { method: "DELETE", headers });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).data.batchRemoved, true);
+  assert.equal(routerDeletes, 0);
+  assert.equal(manager.getVoucherBatch("batch-arsip"), null);
+  assert.deepEqual(manager.getVoucherRevenueEntries(), [usage]);
+  assert.deepEqual(manager.getVoucherBatch("batch-baru").vouchers, activeBatch.vouchers);
+  await manager.removeVoucherFromBatch("batch-baru", "voucher-lama");
+
+  for (const online of [false, true]) {
+    connected = online;
+    const history = await fetch(`${baseUrl}/api/mikrotik/voucher-batches?scope=all`, { headers });
+    assert.equal(history.status, 200);
+    assert.deepEqual((await history.json()).data, []);
+  }
+});
+
 test("API laporan voucher menyinkronkan MikroTik lalu membaca riwayat database", async () => {
   CONFIG.WEB_API_KEY = "test-api-key";
   let syncCalls = 0;
