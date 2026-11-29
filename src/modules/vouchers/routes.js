@@ -10,6 +10,7 @@ function registerVoucherRoutes({
   voucherProfileLock,
   voucherGenerationLock,
   createVoucherGenerationJob,
+  createBackgroundJob,
   getBackgroundJob,
   activityLog,
 }) {
@@ -126,6 +127,91 @@ function registerVoucherRoutes({
       }
       return batch;
     });
+  }));
+
+  app.post("/api/mikrotik/voucher-batches/bulk-delete", requireApiAuth, handleApi(async (req, res) => {
+    const { scope, vouchers } = req.body || {};
+    if (!["archived", "active"].includes(scope) || !Array.isArray(vouchers)
+      || vouchers.length < 1 || vouchers.length > 500) {
+      const error = new Error("Pilih 1–500 voucher dari Arsip atau Voucher aktif.");
+      error.statusCode = 400;
+      throw error;
+    }
+    const requested = new Map();
+    for (const voucher of vouchers) {
+      const batchId = sanitizeInput(voucher?.batchId);
+      const username = sanitizeInput(voucher?.username);
+      if (!batchId || !username) {
+        const error = new Error("ID batch dan username wajib diisi untuk setiap voucher.");
+        error.statusCode = 400;
+        throw error;
+      }
+      requested.set(JSON.stringify([batchId, username.toLowerCase()]), { batchId, username });
+    }
+
+    const job = createBackgroundJob({
+      type: "VOUCHER_DELETE",
+      total: requested.size,
+      run: (update) => voucherGenerationLock.runExclusive("mikrotik-vouchers", async () => {
+        const failed = [];
+        const candidates = [];
+        const storedBatches = new Map();
+        for (const target of requested.values()) {
+          if (!storedBatches.has(target.batchId)) {
+            const batch = dataManager.getVoucherBatch(target.batchId);
+            storedBatches.set(target.batchId, new Map((batch?.vouchers || []).map((voucher) => [
+              String(voucher.username || "").toLowerCase(), voucher,
+            ])));
+          }
+          const stored = storedBatches.get(target.batchId).get(target.username.toLowerCase());
+          if (!stored || (stored.archived === true) !== (scope === "archived")) {
+            failed.push({ ...target, error: "Voucher sudah berpindah tab atau sudah dihapus. Muat ulang riwayat voucher." });
+          } else {
+            candidates.push({ ...target, username: stored.username });
+          }
+        }
+
+        let removable = candidates;
+        if (scope === "active" && candidates.length) {
+          const skipped = failed.length;
+          try {
+            const result = await mikrotikService.deleteHotspotVouchers(candidates, (completed) => (
+              update({ phase: "DELETING", completed: skipped + completed })
+            ));
+            removable = result.deleted;
+            failed.push(...result.failed);
+          } catch (error) {
+            failed.push(...candidates.map((voucher) => ({ ...voucher, error: error.message })));
+            removable = [];
+          }
+        }
+
+        let deleted = [];
+        if (removable.length) {
+          update({ phase: "SAVING" });
+          try {
+            deleted = await dataManager.removeVouchersFromBatches(removable);
+          } catch (error) {
+            activityLog.push("error", "voucher", "Gagal menyimpan hasil penghapusan voucher", {
+              scope,
+              error: error.message,
+            });
+            const message = scope === "archived"
+              ? "Penghapusan arsip gagal disimpan. Coba lagi."
+              : "Akun sudah tidak ada di MikroTik. Penghapusan riwayat gagal disimpan. Coba lagi.";
+            failed.push(...removable.map((voucher) => ({ ...voucher, error: message })));
+          }
+        }
+        activityLog.push(failed.length ? "warn" : "info", "voucher", "Penghapusan beberapa voucher selesai", {
+          scope,
+          deleted: deleted.length,
+          failed: failed.length,
+        });
+        return { deleted, failed };
+      }),
+    });
+    res.status(202);
+    return job;
   }));
 
   app.delete("/api/mikrotik/voucher-batches/:batchId/vouchers/:username", requireApiAuth, handleApi(async (req) => (

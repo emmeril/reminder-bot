@@ -199,6 +199,9 @@ function createDashboardState() {
         voucherHistoryError: "",
         voucherPage: 1,
         voucherPageSize: 25,
+        voucherSelection: {},
+        voucherSelectionLimit: 500,
+        voucherBulkFailures: [],
         voucherPrintTemplate: "",
         voucherBatchFilters: {
           search: "",

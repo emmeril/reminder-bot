@@ -3145,6 +3145,72 @@ span[class*="rounded-full"][class*="text-xs"],
   color: var(--ui-ink-soft);
 }
 
+.voucher-bulk-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+}
+
+.voucher-bulk-toolbar button {
+  min-height: 44px;
+}
+
+.voucher-bulk-toolbar button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
+.voucher-select-option {
+  display: inline-flex;
+  min-height: 44px;
+  gap: 8px;
+  align-items: center;
+  color: var(--ui-ink-soft);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.voucher-select-option input {
+  width: 18px;
+  height: 18px;
+  cursor: inherit;
+}
+
+.voucher-select-option input:disabled {
+  cursor: not-allowed;
+}
+
+.voucher-select-option input:focus-visible,
+.voucher-bulk-toolbar button:focus-visible {
+  outline: 2px solid var(--ui-primary-dark);
+  outline-offset: 2px;
+}
+
+.voucher-selection-count {
+  margin: 0 0 0 auto;
+  color: var(--ui-ink-soft);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.voucher-selection-limit {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+
+.voucher-history-error li {
+  overflow-wrap: anywhere;
+}
+
+.voucher-history-error summary {
+  cursor: pointer;
+}
+
 .voucher-filter-empty {
   display: grid;
   min-height: 210px;
@@ -3207,6 +3273,10 @@ span[class*="rounded-full"][class*="text-xs"],
   background: #f8fafc !important;
 }
 
+.panel-shell .voucher-card.voucher-card-selected {
+  border-color: var(--ui-primary) !important;
+}
+
 .voucher-card-used dl {
   opacity: .68;
 }
@@ -3259,6 +3329,12 @@ span[class*="rounded-full"][class*="text-xs"],
 .voucher-card-heading-actions > strong {
   min-width: 24px;
   text-align: center;
+}
+
+.voucher-card-select {
+  min-width: 32px;
+  min-height: 32px;
+  justify-content: center;
 }
 
 .voucher-usage-row {
@@ -3455,7 +3531,8 @@ span[class*="rounded-full"][class*="text-xs"],
   }
 
   .voucher-delete-button,
-  .voucher-device-reset-button {
+  .voucher-device-reset-button,
+  .voucher-card-select {
     width: 44px;
     height: 44px;
   }
@@ -3604,6 +3681,7 @@ span[class*="rounded-full"][class*="text-xs"],
   }
 
   body.voucher-print-mode .voucher-batch-toolbar,
+  body.voucher-print-mode .voucher-bulk-toolbar,
   body.voucher-print-mode .voucher-history-error {
     display: none !important;
   }

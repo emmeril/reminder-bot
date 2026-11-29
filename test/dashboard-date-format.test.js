@@ -2082,6 +2082,57 @@ test("hapus voucher arsip memperbarui daftar tanpa meminta data ke MikroTik", as
   assert.equal(notification, "Voucher voucher lama dihapus dari arsip.");
 });
 
+test("bulk delete voucher memakai pilihan lintas halaman dan mempertahankan voucher yang gagal", async () => {
+  const app = createDashboardApp();
+  app.activeMenu = "vouchers";
+  app.voucherPageSize = 1;
+  app.voucherBatches = [
+    { batchId: "batch-a", vouchers: [{ username: "voucher-sama", archived: true }] },
+    { batchId: "batch-b", vouchers: [{ username: "voucher-sama", archived: true }, { username: "aktif" }] },
+  ];
+  app.selectVoucherTab("archived");
+  app.toggleVoucherPageSelection();
+  app.setVoucherPage(2);
+  app.toggleVoucherPageSelection();
+  assert.equal(app.selectedVouchers.length, 2);
+
+  let confirmation;
+  app.openDeleteConfirm = (options) => { confirmation = options; };
+  app.api = async (url, options) => {
+    assert.equal(url, "/api/mikrotik/voucher-batches/bulk-delete");
+    assert.equal(options.method, "POST");
+    assert.deepEqual(JSON.parse(options.body), {
+      scope: "archived",
+      vouchers: [
+        { batchId: "batch-a", username: "voucher-sama" },
+        { batchId: "batch-b", username: "voucher-sama" },
+      ],
+    });
+    return { id: "job-hapus" };
+  };
+  app.waitForOperationJob = async (job) => {
+    assert.equal(job.id, "job-hapus");
+    return {
+      deleted: [{ batchId: "batch-a", username: "voucher-sama" }],
+      failed: [{ batchId: "batch-b", username: "voucher-sama", error: "Coba lagi." }],
+    };
+  };
+  app.loadHotspotUsers = async () => assert.fail("Arsip tidak memakai MikroTik");
+  app.loadVoucherStats = async () => assert.fail("Arsip tidak memakai MikroTik");
+  app.notify = () => {};
+  app.removeSelectedVouchers();
+  assert.match(confirmation.title, /2 voucher/);
+  assert.match(confirmation.description, /Catatan pendapatan tetap tersimpan/);
+  await confirmation.action();
+  assert.deepEqual(Array.from(app.voucherBatchVouchers, (voucher) => voucher.batchId), ["batch-b"]);
+  assert.deepEqual(Array.from(app.selectedVouchers, (voucher) => voucher.batchId), ["batch-b"]);
+  assert.equal(app.voucherBulkFailures[0].error, "Coba lagi.");
+  assert.equal(app.voucherPage, 1);
+  app.selectVoucherTab("create");
+  assert.equal(app.selectedVouchers.length, 0);
+  assert.deepEqual(Array.from(app.voucherBatchVouchers, (voucher) => voucher.username), ["aktif"]);
+});
+
 test("reset perangkat voucher melepas MAC melalui konfirmasi dan memuat ulang batch", async () => {
   const app = createDashboardApp();
   let confirmation = null;

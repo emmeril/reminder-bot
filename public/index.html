@@ -8,11 +8,11 @@
   <link rel="stylesheet" href="/public/tailwind.css?v=20261117-active2">
   <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
   <link rel="stylesheet" href="/public/styles.css?v=__DASHBOARD_STYLES_VERSION__">
-  <link rel="stylesheet" href="/public/interface.css?v=20261129-1">
-  <script defer src="/public/dashboard/state.js?v=20261117-active3"></script>
-  <script defer src="/public/dashboard/ui.js?v=20261129-1"></script>
+  <link rel="stylesheet" href="/public/interface.css?v=20261129-2">
+  <script defer src="/public/dashboard/state.js?v=20261129-2"></script>
+  <script defer src="/public/dashboard/ui.js?v=20261129-2"></script>
   <script defer src="/public/dashboard/selectors.js?v=20261117-active4"></script>
-  <script defer src="/public/dashboard/data.js?v=20261129-1"></script>
+  <script defer src="/public/dashboard/data.js?v=20261129-2"></script>
   <script defer src="/public/dashboard/actions.js?v=20261110-9"></script>
   <script defer src="/public/app.js?v=20261106-1"></script>
   <script defer src="/vendor/alpine.min.js"></script>
@@ -757,11 +757,11 @@
                 <div class="voucher-list-tools">
                   <label class="voucher-list-field">
                     <span>Cari voucher</span>
-                    <input type="search" x-model.trim.debounce.250ms="voucherBatchFilters.search" @input.debounce.250ms="voucherPage = 1" placeholder="Username atau password" autocomplete="off" spellcheck="false">
+                    <input type="search" x-model.trim.debounce.250ms="voucherBatchFilters.search" @input.debounce.250ms="clearVoucherSelection(); voucherPage = 1" placeholder="Username atau password" autocomplete="off" spellcheck="false">
                   </label>
                   <label x-show="activeVoucherTab !== 'archived'" class="voucher-list-field">
                     <span>Status penggunaan</span>
-                    <select x-model="voucherBatchFilters.usage" @change="voucherPage = 1">
+                    <select x-model="voucherBatchFilters.usage" @change="clearVoucherSelection(); voucherPage = 1">
                       <option value="ALL">Semua status</option>
                       <option value="UNUSED">Belum digunakan</option>
                       <option value="USED">Sudah digunakan</option>
@@ -770,6 +770,31 @@
                   <button x-cloak x-show="hasVoucherBatchFilters" type="button" @click="resetVoucherBatchFilters()" class="ui-secondary-button voucher-filter-reset"><i class="fa-solid fa-filter-circle-xmark mr-2" aria-hidden="true"></i>Reset filter</button>
                   <p class="voucher-list-summary" role="status" aria-live="polite"><strong x-text="paginatedVoucherBatchVouchers.length"></strong><span> dari </span><strong x-text="filteredVoucherBatchVouchers.length"></strong><span> voucher ditampilkan</span></p>
                 </div>
+                <div x-cloak x-show="filteredVoucherBatchVouchers.length" class="voucher-bulk-toolbar">
+                  <label class="voucher-select-option">
+                    <input type="checkbox" :checked="voucherPageSelection.checked" x-effect="$el.indeterminate = voucherPageSelection.mixed"
+                      @change="toggleVoucherPageSelection(); $el.checked = voucherPageSelection.checked; $el.indeterminate = voucherPageSelection.mixed" :disabled="loading.voucherHistory">
+                    <span>Pilih halaman ini</span>
+                  </label>
+                  <button x-show="filteredVoucherBatchVouchers.length > paginatedVoucherBatchVouchers.length && filteredVoucherBatchVouchers.length <= voucherSelectionLimit"
+                    type="button" class="ui-secondary-button" @click="setVoucherSelection(filteredVoucherBatchVouchers, true)"
+                    :disabled="loading.voucherHistory || selectedVouchers.length === filteredVoucherBatchVouchers.length"
+                    x-text="'Pilih semua hasil (' + filteredVoucherBatchVouchers.length + ')'"></button>
+                  <p class="voucher-selection-count" role="status" x-text="selectedVouchers.length + ' voucher dipilih'"></p>
+                  <button x-show="selectedVouchers.length" type="button" class="ui-secondary-button" @click="clearVoucherSelection()">Kosongkan pilihan</button>
+                  <button type="button" class="ui-secondary-button bg-clay" @click="removeSelectedVouchers()"
+                    :disabled="loading.voucherHistory || !selectedVouchers.length">Hapus terpilih</button>
+                  <p x-show="filteredVoucherBatchVouchers.length > voucherSelectionLimit" class="voucher-selection-limit"
+                    x-text="'Maksimal ' + voucherSelectionLimit + ' voucher sekali hapus.'"></p>
+                </div>
+                <details x-cloak x-show="voucherBulkFailures.length" class="voucher-history-error">
+                  <summary x-text="voucherBulkFailures.length + ' voucher gagal dihapus'"></summary>
+                  <ul>
+                    <template x-for="failure in voucherBulkFailures" :key="voucherSelectionKey(failure)">
+                      <li><strong x-text="failure.username"></strong><span x-text="' · ' + failure.error"></span></li>
+                    </template>
+                  </ul>
+                </details>
                 <div x-cloak x-show="!filteredVoucherBatchVouchers.length" class="voucher-filter-empty" role="status">
                   <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
                   <strong x-text="voucherBatchVouchers.length ? 'Voucher tidak ditemukan' : 'Batch tidak memiliki voucher'"></strong>
@@ -778,10 +803,15 @@
                 </div>
                 <div x-show="filteredVoucherBatchVouchers.length" class="voucher-card-grid">
                   <template x-for="(voucher, index) in paginatedVoucherBatchVouchers" :key="'generated-voucher-' + voucher.batchId + '-' + voucher.username">
-                    <article class="voucher-card" :class="{ 'voucher-card-used': getVoucherUsageStatus(voucher) === 'USED' }">
+                    <article class="voucher-card" :class="{ 'voucher-card-used': getVoucherUsageStatus(voucher) === 'USED', 'voucher-card-selected': isVoucherSelected(voucher) }">
                       <div class="voucher-card-heading">
                         <span x-text="forms.settings.companyName || 'Emmeril Hotspot'"></span>
                         <div class="voucher-card-heading-actions">
+                          <label class="voucher-select-option voucher-card-select">
+                            <input type="checkbox" :aria-label="'Pilih voucher ' + voucher.username"
+                              :checked="isVoucherSelected(voucher)" :disabled="loading.voucherHistory"
+                              @change="setVoucherSelection([voucher], $el.checked); $el.checked = isVoucherSelected(voucher)">
+                          </label>
                           <strong x-text="String((voucherPage - 1) * voucherPageSize + index + 1).padStart(3, '0')"></strong>
                           <button x-show="!voucher.archived && getVoucherMacAddress(voucher)" type="button" @click="resetVoucherDevice(voucher)" class="voucher-device-reset-button" :aria-label="'Reset perangkat voucher ' + voucher.username" :title="'Reset perangkat · ' + getVoucherMacAddress(voucher)"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button>
                           <button type="button" @click="removeVoucher(voucher)" :disabled="loading.voucherHistory" class="voucher-delete-button" :aria-label="'Hapus voucher ' + voucher.username" :title="'Hapus voucher ' + voucher.username"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
@@ -2567,8 +2597,8 @@
       x-cloak
       x-show="deleteConfirm.open"
       x-transition.opacity
-      @keydown.escape.window="closeDeleteConfirm()"
-      @click.self="closeDeleteConfirm()"
+      @keydown.escape.window="if (deleteConfirm.open && !deleteConfirm.loading) closeDeleteConfirm()"
+      @click.self="if (!deleteConfirm.loading) closeDeleteConfirm()"
       class="dashboard-modal-overlay fixed inset-0 flex items-center justify-center bg-ink/55 px-4 py-6 backdrop-blur-sm"
     >
       <div
@@ -2614,7 +2644,7 @@
             </span>
           </button>
         </div>
-        <p x-cloak x-show="formErrors.deleteConfirm" x-transition class="mt-4 rounded-2xl border border-clay/20 bg-clay/5 px-4 py-3 text-sm font-semibold text-clay" x-text="formErrors.deleteConfirm"></p>
+        <p x-cloak x-show="formErrors.deleteConfirm" x-transition class="mt-4 rounded-2xl border border-clay/20 bg-clay/5 px-4 py-3 text-sm font-semibold text-clay" role="alert" x-text="formErrors.deleteConfirm"></p>
       </div>
     </div>
   </div>

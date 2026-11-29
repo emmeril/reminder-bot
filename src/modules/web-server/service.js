@@ -2265,6 +2265,7 @@ class WebServer {
       voucherProfileLock: this.voucherProfileLock,
       voucherGenerationLock: this.voucherGenerationLock,
       createVoucherGenerationJob: (payload) => this.createVoucherGenerationJob(payload),
+      createBackgroundJob: (options) => this.createBackgroundJob(options),
       getBackgroundJob: (jobId, expectedType) => this.getBackgroundJob(jobId, expectedType),
       activityLog: this.activityLog,
     });

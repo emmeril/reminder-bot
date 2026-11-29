@@ -374,7 +374,8 @@ function createDashboardData() {
           return batches;
         },
 
-        selectVoucherBatch(batchId) {
+        selectVoucherBatch(batchId, { preserveSelection = false } = {}) {
+          if (!preserveSelection) this.clearVoucherSelection();
           this.voucherPage = 1;
           if (batchId === "ALL") {
             this.selectedVoucherBatchId = "ALL";
@@ -384,6 +385,109 @@ function createDashboardData() {
           const selected = this.visibleVoucherBatches.find((batch) => batch.batchId === batchId) || null;
           this.selectedVoucherBatchId = selected?.batchId || "ALL";
           this.voucherResult = selected;
+        },
+
+        voucherSelectionKey({ batchId, username }) {
+          return JSON.stringify([batchId, username.toLowerCase()]);
+        },
+
+        get selectedVouchers() {
+          return Object.values(this.voucherSelection);
+        },
+
+        isVoucherSelected(voucher) {
+          return Boolean(this.voucherSelection[this.voucherSelectionKey(voucher)]);
+        },
+
+        get voucherPageSelection() {
+          const page = this.paginatedVoucherBatchVouchers;
+          const count = page.filter((voucher) => this.isVoucherSelected(voucher)).length;
+          return { checked: count > 0 && count === page.length, mixed: count > 0 && count < page.length };
+        },
+
+        setVoucherSelection(vouchers, selected) {
+          const selection = { ...this.voucherSelection };
+          for (const voucher of vouchers) {
+            const key = this.voucherSelectionKey(voucher);
+            if (selected) {
+              const { batchId, username } = voucher;
+              selection[key] = { batchId, username };
+            } else {
+              delete selection[key];
+            }
+          }
+          if (Object.keys(selection).length > this.voucherSelectionLimit) {
+            this.notify(`Pilih maksimal ${this.voucherSelectionLimit} voucher sekali hapus.`);
+            return;
+          }
+          this.voucherSelection = selection;
+        },
+
+        toggleVoucherPageSelection() {
+          this.setVoucherSelection(this.paginatedVoucherBatchVouchers, !this.voucherPageSelection.checked);
+        },
+
+        clearVoucherSelection() {
+          this.voucherSelection = {};
+          this.voucherBulkFailures = [];
+        },
+
+        applyVoucherRemovals(removed) {
+          if (!removed.length) return;
+          const removedKeys = new Set(removed.map((voucher) => this.voucherSelectionKey(voucher)));
+          const affectedBatches = new Set(removed.map((voucher) => voucher.batchId));
+          const page = this.voucherPage;
+          this.voucherBatches = this.voucherBatches.flatMap((batch) => {
+            if (!affectedBatches.has(batch.batchId)) return [batch];
+            const vouchers = batch.vouchers.filter((voucher) => !removedKeys.has(this.voucherSelectionKey({
+              batchId: batch.batchId, username: voucher.username,
+            })));
+            if (!vouchers.length) return [];
+            return [{
+              ...batch,
+              vouchers,
+              quantity: vouchers.length,
+              generationType: vouchers.length === 1 ? "SINGLE" : "BULK",
+              disabledCount: vouchers.filter((voucher) => voucher.disabled).length,
+            }];
+          });
+          this.setVoucherSelection(removed, false);
+          this.selectVoucherBatch(this.selectedVoucherBatchId, { preserveSelection: true });
+          this.setVoucherPage(page);
+        },
+
+        removeSelectedVouchers() {
+          const vouchers = this.selectedVouchers;
+          if (!vouchers.length || this.loading.voucherHistory) return;
+          const scope = this.voucherHistoryScope;
+          const archived = scope === "archived";
+          this.openDeleteConfirm({
+            title: `Hapus ${vouchers.length} voucher terpilih?`,
+            description: archived
+              ? "Voucher terpilih akan dihapus permanen dari arsip. Catatan pendapatan tetap tersimpan."
+              : "Voucher terpilih akan dihapus dari MikroTik dan riwayat batch. Sesi hotspot voucher tersebut akan diputus.",
+            confirmLabel: `Hapus ${vouchers.length} voucher`,
+            processingMessage: "Menghapus voucher terpilih...",
+            fallbackFocusId: archived ? "voucher-tab-archived" : "voucher-tab-create",
+            action: async () => {
+              const job = await this.api("/api/mikrotik/voucher-batches/bulk-delete", {
+                method: "POST",
+                body: JSON.stringify({ scope, vouchers }),
+                silent: true,
+              });
+              const { deleted, failed } = await this.waitForOperationJob(job);
+              this.applyVoucherRemovals(deleted);
+              this.voucherBulkFailures = failed;
+              if (!archived && deleted.length) {
+                await Promise.allSettled([
+                  this.loadHotspotUsers({ silent: true }),
+                  this.loadVoucherStats({ silent: true }),
+                ]);
+              }
+              const removed = archived ? "dihapus dari arsip" : "dihapus";
+              this.notify(`${deleted.length} voucher ${removed}.${failed.length ? ` ${failed.length} gagal dihapus.` : ""}`);
+            },
+          });
         },
 
         removeVoucher(voucher) {
@@ -404,21 +508,7 @@ function createDashboardData() {
             action: async () => {
               const result = await this.api(archived ? `${path}?scope=archived` : path, { method: "DELETE" });
               if (archived) {
-                const page = this.voucherPage;
-                this.voucherBatches = this.voucherBatches.flatMap((batch) => {
-                  if (batch.batchId !== batchId) return [batch];
-                  const vouchers = batch.vouchers.filter((item) => item.username.toLowerCase() !== username.toLowerCase());
-                  if (vouchers.length === 0) return [];
-                  return [{
-                    ...batch,
-                    vouchers,
-                    quantity: vouchers.length,
-                    generationType: vouchers.length === 1 ? "SINGLE" : "BULK",
-                    disabledCount: vouchers.filter((item) => item.disabled).length,
-                  }];
-                });
-                this.selectVoucherBatch(this.selectedVoucherBatchId);
-                this.setVoucherPage(page);
+                this.applyVoucherRemovals([{ batchId, username }]);
                 this.notify(`Voucher ${username} dihapus dari arsip.`);
                 return;
               }
@@ -631,6 +721,7 @@ function createDashboardData() {
           this.voucherPage = 1;
           this.voucherBatchFilters.search = "";
           this.voucherBatchFilters.usage = "ALL";
+          this.clearVoucherSelection();
         },
 
         getVoucherJobMessage(job) {
@@ -651,6 +742,11 @@ function createDashboardData() {
         getOperationJobMessage(job) {
           const progress = Math.max(0, Number(job?.progress) || 0);
           const total = Math.max(1, Number(job?.total) || 1);
+          if (job?.type === "VOUCHER_DELETE") {
+            return job.phase === "SAVING"
+              ? "Menyimpan hasil penghapusan voucher..."
+              : `Memproses ${Math.min(progress, total)} dari ${total} voucher...`;
+          }
           if (["CONTACT_BROADCAST", "ADMIN_BROADCAST"].includes(job?.type)) {
             const target = job?.type === "ADMIN_BROADCAST" ? "admin" : "pelanggan";
             return `Mengirim pesan ${Math.min(progress, total)} dari ${total} ${target}...`;

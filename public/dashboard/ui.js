@@ -432,7 +432,7 @@ function createDashboardUi() {
           this.clearFormError("deleteConfirm");
           document.body.classList.remove("overflow-hidden");
           this.$nextTick(() => {
-            if (returnFocusElement?.isConnected) returnFocusElement.focus();
+            if (returnFocusElement?.isConnected && !returnFocusElement.disabled) returnFocusElement.focus();
             else if (fallbackFocusId) document.getElementById(fallbackFocusId)?.focus();
           });
         },

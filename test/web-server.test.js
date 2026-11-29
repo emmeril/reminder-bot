@@ -569,6 +569,84 @@ test("API hapus arsip bekerja saat MikroTik offline dan arsip tidak kembali sete
   }
 });
 
+test("bulk delete voucher menjaga lingkup arsip dan kepemilikan akun MikroTik", async () => {
+  const { DataManager, MikrotikService } = require("../src/app");
+  CONFIG.WEB_API_KEY = "test-api-key";
+  const manager = new DataManager({ push() {} });
+  const batchId = "batch-delete";
+  const originalBatch = { batchId, vouchers: [
+    { username: "arsip-1", archived: true }, { username: "arsip-2", archived: true },
+    { username: "aktif-1" }, { username: "aktif-2" }, { username: "dipakai-ulang" },
+  ] };
+  await manager.storeVoucherBatches([originalBatch]);
+  const sale = { id: "sale", batchId, username: "arsip-1", amount: 5000 };
+  manager.voucherRevenueEntries.set(sale.id, sale);
+  const users = [
+    { ".id": "*1", name: "aktif-1", comment: `vc|${batchId}|Uji` },
+    { ".id": "*2", name: "aktif-2", comment: `voucher-${batchId} Uji` },
+    { ".id": "*3", name: "dipakai-ulang", comment: "vc|batch-lain|Uji" },
+  ];
+  const removedSessions = [];
+  const service = new MikrotikService({ push() {} });
+  let connections = 0;
+  service.withConnection = async (action) => {
+    connections += 1;
+    return action({
+      menu: (menu) => menu === "/ip/hotspot/user" ? {
+        print: async () => users.slice(),
+        remove: async (id) => users.splice(users.findIndex((user) => user[".id"] === id), 1),
+      } : {
+        print: async () => users.map((user) => ({ ".id": user[".id"], user: user.name })),
+        remove: async (id) => removedSessions.push(id),
+      },
+    });
+  };
+  const baseUrl = await startServer({
+    getVoucherBatch: (id) => manager.getVoucherBatch(id),
+    removeVouchersFromBatches: (targets) => manager.removeVouchersFromBatches(targets),
+  }, {}, service);
+  const headers = { "x-api-key": CONFIG.WEB_API_KEY, "content-type": "application/json" };
+  const submit = (scope, usernames) => fetch(`${baseUrl}/api/mikrotik/voucher-batches/bulk-delete`, {
+    method: "POST", headers,
+    body: JSON.stringify({ scope, vouchers: usernames.map((username) => ({ batchId, username })) }),
+  });
+  const finish = async (response) => {
+    assert.equal(response.status, 202);
+    let { data: job } = await response.json();
+    for (let attempt = 0; attempt < 20 && !["COMPLETED", "FAILED"].includes(job.status); attempt += 1) {
+      const status = await fetch(`${baseUrl}/api/jobs/${job.id}`, { headers });
+      ({ data: job } = await status.json());
+    }
+    assert.equal(job.status, "COMPLETED", job.error);
+    return job.result;
+  };
+
+  assert.equal((await submit("all", ["arsip-1"])).status, 400);
+  const archived = await finish(await submit("archived", ["arsip-1", "ARSIP-1", "arsip-2", "aktif-1"]));
+  assert.deepEqual(archived.deleted.map((voucher) => voucher.username), ["arsip-1", "arsip-2"]);
+  assert.deepEqual(archived.failed.map((voucher) => voucher.username), ["aktif-1"]);
+  assert.equal(connections, 0);
+  assert.deepEqual(manager.getVoucherRevenueEntries(), [sale]);
+
+  const saveVoucherBatches = manager.saveVoucherBatches;
+  manager.saveVoucherBatches = async () => { throw new Error("gagal menyimpan"); };
+  const incomplete = await finish(await submit("active", ["aktif-1", "aktif-2"]));
+  assert.equal(incomplete.deleted.length, 0);
+  assert.equal(incomplete.failed.length, 2);
+  assert.match(incomplete.failed[0].error, /Penghapusan riwayat gagal disimpan/);
+  assert.equal(manager.getVoucherBatch(batchId).vouchers.length, 3);
+
+  manager.saveVoucherBatches = saveVoucherBatches;
+  const active = await finish(await submit("active", ["aktif-1", "aktif-2", "dipakai-ulang"]));
+  assert.deepEqual(active.deleted.map((voucher) => voucher.username), ["aktif-1", "aktif-2"]);
+  assert.deepEqual(active.failed.map((voucher) => voucher.username), ["dipakai-ulang"]);
+  assert.deepEqual(removedSessions, ["*1", "*2"]);
+  assert.deepEqual(users.map((user) => user.name), ["dipakai-ulang"]);
+  assert.equal(connections, 2);
+  await manager.storeVoucherBatches([originalBatch]);
+  assert.deepEqual(manager.getVoucherBatch(batchId).vouchers.map((voucher) => voucher.username), ["dipakai-ulang"]);
+});
+
 test("API laporan voucher menyinkronkan MikroTik lalu membaca riwayat database", async () => {
   CONFIG.WEB_API_KEY = "test-api-key";
   let syncCalls = 0;

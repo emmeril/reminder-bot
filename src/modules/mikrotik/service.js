@@ -46,6 +46,15 @@ const {
 
 const IP_BINDING_ADDRESS_LIST = "No-Admin";
 
+function voucherAccountMatchesBatch(user, batchId) {
+  const normalizedBatchId = batchId.toLowerCase();
+  const comment = String(user.comment || "").trim().toLowerCase();
+  const legacyComment = `voucher-${normalizedBatchId}`;
+  return comment.startsWith(`vc|${normalizedBatchId}|`)
+    || comment === legacyComment
+    || comment.startsWith(`${legacyComment} `);
+}
+
 class MikrotikService {
   constructor(activityLog) {
     this.activityLog = activityLog;
@@ -818,18 +827,8 @@ class MikrotikService {
       const matches = (users || []).filter((user) => (
         String(user.name || user.user || "").toLowerCase() === username.toLowerCase()
       ));
-      if (matches.length > 0) {
-        const normalizedBatchId = batchId.toLowerCase();
-        const belongsToBatch = matches.every((user) => {
-          const comment = String(user.comment || "").trim().toLowerCase();
-          const legacyComment = `voucher-${normalizedBatchId}`;
-          return comment.startsWith(`vc|${normalizedBatchId}|`)
-            || comment === legacyComment
-            || comment.startsWith(`${legacyComment} `);
-        });
-        if (!belongsToBatch) {
-          throw new Error(`Voucher "${username}" tidak lagi terhubung ke batch yang dipilih.`);
-        }
+      if (!matches.every((user) => voucherAccountMatchesBatch(user, batchId))) {
+        throw new Error(`Voucher "${username}" tidak lagi terhubung ke batch yang dipilih.`);
       }
 
       const activeResult = await this.removeActiveHotspotSessionsByName(conn, username);
@@ -846,6 +845,58 @@ class MikrotikService {
         activeSessionsKilled: activeResult.killed,
         removedUsers: removeResult.removed,
         alreadyAbsent: matches.length === 0,
+      };
+    });
+  }
+
+  async deleteHotspotVouchers(vouchers, onProgress) {
+    return this.withConnection(async (conn) => {
+      const userMenu = conn.menu("/ip/hotspot/user");
+      const activeMenu = conn.menu("/ip/hotspot/active");
+      const readUsers = async () => {
+        const rows = await userMenu.print();
+        if (!Array.isArray(rows)) throw new Error("Daftar user hotspot MikroTik tidak valid.");
+        return rows;
+      };
+      const userKey = (row) => String(row.name || row.user || "").toLowerCase();
+      const [users, sessions] = await Promise.all([readUsers(), activeMenu.print()]);
+      if (!Array.isArray(sessions)) throw new Error("Daftar sesi hotspot MikroTik tidak valid.");
+
+      const deleted = [];
+      const failed = [];
+      const removeRows = async (menu, rows) => {
+        for (const row of rows) {
+          const id = row[".id"] || row.id || row.numbers || row.number;
+          if (!id) throw new Error("ID user atau sesi hotspot tidak ditemukan di MikroTik.");
+          await menu.remove(String(id));
+        }
+      };
+      for (const voucher of vouchers) {
+        try {
+          const username = normalizeVoucherCredential(voucher.username, "Username voucher").toLowerCase();
+          const batchId = normalizeVoucherCredential(voucher.batchId, "ID batch voucher", { maxLength: 128 });
+          const matches = users.filter((row) => userKey(row) === username);
+          if (!matches.every((user) => voucherAccountMatchesBatch(user, batchId))) {
+            throw new Error("Akun MikroTik sekarang terhubung ke batch lain.");
+          }
+          if (matches.length) {
+            const active = sessions.filter((row) => String(row.user || row.name || "").toLowerCase() === username);
+            await removeRows(activeMenu, active);
+            await removeRows(userMenu, matches);
+          }
+          deleted.push(voucher);
+        } catch (error) {
+          failed.push({ ...voucher, error: error.message });
+        }
+        onProgress(deleted.length + failed.length);
+      }
+      if (!deleted.length) return { deleted, failed };
+
+      const remaining = new Set((await readUsers()).map(userKey));
+      return {
+        deleted: deleted.filter(({ username }) => !remaining.has(username.toLowerCase())),
+        failed: failed.concat(deleted.filter(({ username }) => remaining.has(username.toLowerCase()))
+          .map((voucher) => ({ ...voucher, error: "Akun masih ditemukan di MikroTik." }))),
       };
     });
   }
