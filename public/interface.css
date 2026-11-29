@@ -3155,6 +3155,7 @@ span[class*="rounded-full"][class*="text-xs"],
 
 .voucher-bulk-toolbar button {
   min-height: 44px;
+  padding-inline: 16px;
 }
 
 .voucher-bulk-toolbar button:disabled {
