@@ -56,6 +56,12 @@ function voucherAccountMatchesBatch(user, batchId) {
     || comment.startsWith(`${legacyComment} `);
 }
 
+function canDeleteVoucherProfile(profile, metadata) {
+  return Boolean((profile[".id"] || profile.id)
+    && String(profile.name || "").trim().toLowerCase() !== "default"
+    && VOUCHER_EXPIRY_MODES[metadata.expiredMode] && metadata.validity);
+}
+
 class MikrotikService {
   constructor(activityLog) {
     this.activityLog = activityLog;
@@ -123,7 +129,7 @@ class MikrotikService {
   }
 
   async getVoucherProfiles() {
-    return this.withConnection(async (conn) => {
+    return this.withConnection(async (conn, connection = {}) => {
       const [profiles, schedulers, pools, queues] = await Promise.all([
         conn.menu("/ip/hotspot/user/profile").print(),
         conn.menu("/system/scheduler").print(),
@@ -143,6 +149,8 @@ class MikrotikService {
         return {
           id: profile[".id"] || profile.id || "",
           name: sanitizeInput(String(profile.name || "")),
+          router: connection.label || "",
+          canDelete: canDeleteVoucherProfile(profile, metadata),
           sharedUsers: Math.max(1, Number(readRouterValue(profile, "shared-users", "sharedUsers", 1)) || 1),
           rateLimit: sanitizeInput(String(readRouterValue(profile, "rate-limit", "rateLimit", ""))),
           addressPool: sanitizeInput(String(readRouterValue(profile, "address-pool", "addressPool", ""))) || "none",
@@ -445,6 +453,74 @@ class MikrotikService {
         status: "READY",
         migratedVoucherComments,
       };
+    });
+  }
+
+  async deleteVoucherProfile({ id, name, router } = {}) {
+    if (!id || !name || !["primary", "backup"].includes(router)) {
+      throw Object.assign(new Error("Target profile voucher tidak lengkap. Muat ulang daftar profile."), { statusCode: 400 });
+    }
+
+    return this.withConnection(async (conn, connection = {}) => {
+      if (connection.label !== router) {
+        throw Object.assign(new Error("Router MikroTik berubah. Muat ulang daftar profile."), { statusCode: 409 });
+      }
+      const readProfiles = async () => {
+        const rows = await conn.menu("/ip/hotspot/user/profile")
+          .select([".id", "name", "on-login"]).where("name", name).print();
+        if (!Array.isArray(rows)) throw new Error("Gagal memverifikasi profile di MikroTik.");
+        return rows;
+      };
+      const [profile, ...others] = await readProfiles();
+      if (!profile) return { name, alreadyDeleted: true, schedulerRemoved: false };
+      if (others.length || profile.name !== name || String(profile[".id"] || profile.id || "") !== id) {
+        throw Object.assign(new Error("Profile sudah berubah. Muat ulang daftar profile."), { statusCode: 409 });
+      }
+      const metadata = parseVoucherProfileMetadata(readRouterValue(profile, "on-login", "onLogin"));
+      if (!canDeleteVoucherProfile(profile, metadata)) {
+        throw Object.assign(new Error("Profile ini tidak dapat dihapus melalui menu voucher."), { statusCode: 409 });
+      }
+
+      const users = await conn.menu("/ip/hotspot/user").select([".id"]).where("profile", name).print();
+      if (!Array.isArray(users)) throw new Error("Gagal memeriksa akun yang memakai profile di MikroTik.");
+      if (users.length) {
+        throw Object.assign(new Error(`Profile "${name}" masih dipakai ${users.length} akun Hotspot di MikroTik.`), { statusCode: 409 });
+      }
+
+      let removalError;
+      try {
+        await conn.menu("/ip/hotspot/user/profile").remove(id);
+      } catch (error) {
+        removalError = error;
+      }
+      if ((await readProfiles()).length) {
+        throw removalError || new Error(`Profile "${name}" masih ditemukan di MikroTik.`);
+      }
+
+      let schedulerRemoved = false;
+      let warning;
+      try {
+        const readSchedulers = async () => {
+          const rows = await conn.menu("/system/scheduler")
+            .select([".id", "name", "comment"]).where("name", name).print();
+          if (!Array.isArray(rows)) throw new Error("Gagal memeriksa monitor expired di MikroTik.");
+          return rows.filter((row) => row.name === name && row.comment === `Monitor Profile ${name}`);
+        };
+        const monitors = await readSchedulers();
+        if (monitors.length) {
+          const monitorId = String(monitors[0][".id"] || monitors[0].id || "");
+          if (monitors.length !== 1 || !monitorId) throw new Error("Identitas monitor expired tidak dapat diverifikasi.");
+          await conn.menu("/system/scheduler").remove(monitorId);
+          if ((await readSchedulers()).length) throw new Error("Monitor expired masih ditemukan di MikroTik.");
+          schedulerRemoved = true;
+        }
+      } catch (error) {
+        warning = "Monitor expired belum berhasil dibersihkan dari MikroTik.";
+        this.activityLog.push("warn", "voucher-profile", `Gagal membersihkan monitor untuk ${name}`, { error: error.message });
+      }
+
+      this.activityLog.push("info", "voucher-profile", `Profile dihapus: ${name}`, { schedulerRemoved });
+      return { name, schedulerRemoved, ...(warning ? { warning } : {}) };
     });
   }
 

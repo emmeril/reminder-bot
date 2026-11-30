@@ -279,6 +279,33 @@ function createDashboardData() {
           }
         },
 
+        removeVoucherProfile(profile) {
+          if (!profile?.canDelete || !profile.id || !profile.name || !profile.router) return;
+          const { id, name, router } = profile;
+          this.openDeleteConfirm({
+            title: "Hapus profile voucher?",
+            description: `Profile "${name}" akan dihapus dari MikroTik. Penghapusan hanya bisa dilakukan setelah semua akun berhenti memakai profile ini.`,
+            confirmLabel: "Hapus profile",
+            processingMessage: `Menghapus profile ${name}...`,
+            fallbackFocusId: "voucher-profile-button",
+            action: async () => {
+              const result = await this.api(`/api/mikrotik/voucher-profiles/${encodeURIComponent(id)}`, {
+                method: "DELETE",
+                body: JSON.stringify({ name, router }),
+                silent: true,
+              });
+              this.voucherProfiles = this.voucherProfiles.filter((item) => item.name !== name);
+              this.mikrotikProfiles = this.mikrotikProfiles.filter((item) => item.name !== name);
+              if (this.forms.voucher.profile === name) this.forms.voucher.profile = "";
+              this.voucherStatsLoadedAt = 0;
+              const message = result.alreadyDeleted
+                ? `Profile ${name} sudah tidak ada di MikroTik.`
+                : `Profile ${name} berhasil dihapus.`;
+              this.notify(result.warning ? `${message} ${result.warning}` : message);
+            },
+          });
+        },
+
         async loadVoucherBatches(options = {}) {
           if (this.loading.voucherHistory) return;
           this.loading.voucherHistory = true;

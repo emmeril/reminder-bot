@@ -840,10 +840,12 @@ table tbody tr:hover { background: #fafaff; }
   border: 1px solid var(--ui-warning);
   background: #facc15;
 }
-.panel-shell button.voucher-profile-edit-button {
+.panel-shell button.voucher-profile-edit-button,
+.panel-shell button.voucher-profile-delete-button {
   border-radius: 8px !important;
 }
-.customer-delete-button {
+.customer-delete-button,
+.voucher-profile-delete-button {
   color: var(--ui-surface);
   border: 1px solid var(--ui-danger);
   background: var(--ui-danger);

@@ -2233,6 +2233,44 @@ test("profile voucher dapat dibuat dan dipilih untuk batch baru", async () => {
   assert.equal(app.forms.voucherProfile.name, "");
 });
 
+test("tombol hapus profile voucher meminta konfirmasi dan menyegarkan pilihan setelah berhasil", async () => {
+  const app = createDashboardApp();
+  const profile = { id: "*A", name: "VCR-UJI", canDelete: true, router: "primary" };
+  const monthly = { id: "*B", name: "Bulanan", canDelete: false };
+  app.voucherProfiles = [profile, monthly];
+  app.mikrotikProfiles = [{ name: profile.name }, monthly];
+  app.forms.voucher.profile = profile.name;
+  app.voucherStatsLoadedAt = Date.now();
+  let confirmation;
+  const requests = [];
+  const notifications = [];
+  app.openDeleteConfirm = (options) => { confirmation = options; };
+  app.notify = (message) => { notifications.push(message); };
+  app.api = async (url, options) => {
+    requests.push({ url, method: options.method, payload: JSON.parse(options.body) });
+    return { name: profile.name, schedulerRemoved: true };
+  };
+
+  app.removeVoucherProfile(monthly);
+  assert.equal(confirmation, undefined);
+  app.removeVoucherProfile(profile);
+  assert.equal(confirmation.title, "Hapus profile voucher?");
+  assert.match(confirmation.description, /VCR-UJI/);
+  assert.equal(confirmation.fallbackFocusId, "voucher-profile-button");
+  assert.deepEqual(requests, []);
+  await confirmation.action();
+  assert.deepEqual(requests, [{
+    url: "/api/mikrotik/voucher-profiles/*A",
+    method: "DELETE",
+    payload: { name: profile.name, router: "primary" },
+  }]);
+  assert.equal(app.voucherProfiles.length, 1);
+  assert.equal(app.mikrotikProfiles.length, 1);
+  assert.equal(app.forms.voucher.profile, "");
+  assert.equal(app.voucherStatsLoadedAt, 0);
+  assert.match(notifications[0], /VCR-UJI berhasil dihapus/);
+});
+
 test("keuntungan profile voucher dihitung otomatis dari harga jual dikurangi HPP", () => {
   const app = createDashboardApp();
   app.forms.voucherProfile.costPrice = 2000;

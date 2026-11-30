@@ -339,6 +339,35 @@ test("API Netwatch menggabungkan AP dengan pelanggan terkait", async () => {
   assert.equal(missing.availableInNetwatch, false);
 });
 
+test("API hapus profile voucher menolak akses tanpa autentikasi dan profile pelanggan", async () => {
+  CONFIG.WEB_API_KEY = "test-api-key";
+  const deletions = [];
+  const baseUrl = await startServer({
+    getContacts: () => [{ mikrotikProfile: "Uji Pelanggan" }],
+  }, {}, {
+    deleteVoucherProfile: async (target) => {
+      deletions.push(target);
+      return { name: target.name, schedulerRemoved: true };
+    },
+  });
+  const request = (name, authorized = true) => fetch(`${baseUrl}/api/mikrotik/voucher-profiles/*A`, {
+    method: "DELETE",
+    headers: { "content-type": "application/json", ...(authorized ? { "x-api-key": "test-api-key" } : {}) },
+    body: JSON.stringify({ name, router: "primary" }),
+  });
+
+  assert.equal((await request("Uji Voucher", false)).status, 401);
+  const used = await request("Uji Pelanggan");
+  assert.equal(used.status, 409);
+  assert.match((await used.json()).error, /masih dipakai pelanggan/);
+  assert.deepEqual(deletions, []);
+
+  const deleted = await request("Uji Voucher");
+  assert.equal(deleted.status, 200);
+  assert.deepEqual((await deleted.json()).data, { name: "Uji Voucher", schedulerRemoved: true });
+  assert.deepEqual(deletions, [{ id: "*A", name: "Uji Voucher", router: "primary" }]);
+});
+
 test("API voucher memuat server dan membuat batch melalui MikroTik", async () => {
   CONFIG.WEB_API_KEY = "test-api-key";
   let receivedPayload = null;

@@ -12,7 +12,7 @@
   <script defer src="/public/dashboard/state.js?v=20261129-2"></script>
   <script defer src="/public/dashboard/ui.js?v=20261129-2"></script>
   <script defer src="/public/dashboard/selectors.js?v=20261117-active4"></script>
-  <script defer src="/public/dashboard/data.js?v=20261129-2"></script>
+  <script defer src="/public/dashboard/data.js?v=20261130-profile-delete"></script>
   <script defer src="/public/dashboard/actions.js?v=20261110-9"></script>
   <script defer src="/public/app.js?v=20261106-1"></script>
   <script defer src="/vendor/alpine.min.js"></script>
@@ -943,7 +943,12 @@
                         <td x-text="profile.validity || '-' "></td>
                         <td x-text="voucherExpiryModes.find(mode => mode.value === profile.expiredMode)?.label || 'Belum diatur'"></td>
                         <td><span class="voucher-profile-status" :class="profile.voucherReady ? 'ready' : 'warning'" x-text="profile.voucherReady ? 'Siap voucher' : (profile.status === 'SCHEDULER_MISSING' ? 'Monitor tidak aktif' : 'Masa berlaku belum diatur')"></span></td>
-                        <td><button :id="'voucher-profile-edit-' + profile.name" type="button" @click="editVoucherProfile(profile); openVoucherProfileModal($event.currentTarget)" class="voucher-profile-edit-button"><i class="fa-solid fa-pen-to-square mr-1.5" aria-hidden="true"></i>Edit</button></td>
+                        <td>
+                          <div class="inline-flex flex-wrap items-center gap-2">
+                            <button :id="'voucher-profile-edit-' + profile.name" type="button" @click="editVoucherProfile(profile); openVoucherProfileModal($event.currentTarget)" class="voucher-profile-edit-button"><i class="fa-solid fa-pen-to-square mr-1.5" aria-hidden="true"></i>Edit</button>
+                            <button x-show="profile.canDelete" type="button" @click="removeVoucherProfile(profile)" :aria-label="'Hapus profile voucher ' + profile.name" class="voucher-profile-delete-button"><i class="fa-solid fa-trash mr-1.5" aria-hidden="true"></i>Hapus</button>
+                          </div>
+                        </td>
                       </tr>
                     </template>
                     <tr x-show="!voucherProfiles.length"><td colspan="5" class="voucher-profile-empty">Belum ada profile MikroTik.</td></tr>

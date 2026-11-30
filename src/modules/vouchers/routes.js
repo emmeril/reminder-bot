@@ -63,6 +63,26 @@ function registerVoucherRoutes({
     })
   )));
 
+  app.delete("/api/mikrotik/voucher-profiles/:id", requireApiAuth, handleApi(async (req) => {
+    const name = sanitizeInput(req.body?.name);
+    const id = sanitizeInput(req.params.id);
+    const router = req.body?.router;
+    if (!name || !id || !["primary", "backup"].includes(router)) {
+      throw Object.assign(new Error("Target profile voucher tidak lengkap. Muat ulang daftar profile."), { statusCode: 400 });
+    }
+
+    return voucherProfileLock.runExclusive("mikrotik-voucher-profiles", () => (
+      voucherGenerationLock.runExclusive("mikrotik-vouchers", async () => {
+        if (dataManager.getContacts().some((contact) => (
+          sanitizeInput(contact.mikrotikProfile).toLowerCase() === name.toLowerCase()
+        ))) {
+          throw Object.assign(new Error(`Profile "${name}" masih dipakai pelanggan.`), { statusCode: 409 });
+        }
+        return mikrotikService.deleteVoucherProfile({ id, name, router });
+      })
+    ));
+  }));
+
   app.get("/api/mikrotik/voucher-batches", requireApiAuth, handleApi(async (req) => {
     const limit = req.query.limit === "all"
       ? "all"

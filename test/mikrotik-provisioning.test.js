@@ -522,6 +522,101 @@ test("statistik voucher menghitung total, terpakai, dan belum terpakai per profi
   assert.equal(stats.profiles[1].total, 0);
 });
 
+function voucherProfileDeletionFixture({ users = [], schedulerComment = "Monitor Profile Uji", failRemoval = "" } = {}) {
+  const profiles = [
+    { ".id": "*0", name: "default", "on-login": ':put (",rem,0,1d,0,,Disable,0,")' },
+    { ".id": "*A", name: "Uji", "on-login": ':put (",remc,0,1d,0,,Disable,0,")' },
+    { ".id": "*B", name: "Bulanan", "on-login": "" },
+  ];
+  const schedulers = [{ ".id": "*6", name: "Uji", comment: schedulerComment }];
+  const removals = [];
+  const tables = {
+    "/ip/hotspot/user/profile": profiles,
+    "/ip/hotspot/user": users,
+    "/system/scheduler": schedulers,
+    "/ip/pool": [],
+    "/queue/simple": [],
+  };
+  const service = new MikrotikService({ push() {} });
+  service.withConnection = async (operation) => operation({
+    menu(path) {
+      const rows = tables[path];
+      assert.ok(rows, path);
+      let filter = () => true;
+      const menu = {
+        select: () => menu,
+        where: (key, value) => { filter = (row) => row[key] === value; return menu; },
+        print: async () => rows.filter(filter).map((row) => ({ ...row })),
+        remove: async (id) => {
+          if (failRemoval === path) throw new Error("MikroTik menolak penghapusan");
+          const index = rows.findIndex((row) => row[".id"] === id);
+          assert.ok(index >= 0);
+          rows.splice(index, 1);
+          removals.push({ path, id });
+        },
+      };
+      return menu;
+    },
+  }, { label: "primary" });
+  return { service, profiles, schedulers, removals };
+}
+
+test("hapus profile voucher memilih target router yang benar dan hanya membersihkan monitor miliknya", async () => {
+  const { service, profiles, removals } = voucherProfileDeletionFixture();
+  const listed = (await service.getVoucherProfiles()).profiles;
+  assert.deepEqual(listed.filter((profile) => profile.canDelete).map((profile) => profile.name), ["Uji"]);
+  const target = listed.find((profile) => profile.name === "Uji");
+  assert.equal(target.router, "primary");
+
+  const deleted = await service.deleteVoucherProfile(target);
+  assert.equal(deleted.name, "Uji");
+  assert.equal(deleted.schedulerRemoved, true);
+  assert.deepEqual(removals, [
+    { path: "/ip/hotspot/user/profile", id: "*A" },
+    { path: "/system/scheduler", id: "*6" },
+  ]);
+  assert.deepEqual(profiles.map((profile) => profile.name), ["default", "Bulanan"]);
+  assert.equal((await service.deleteVoucherProfile(target)).alreadyDeleted, true);
+  assert.equal(removals.length, 2);
+
+  const unrelated = voucherProfileDeletionFixture({ schedulerComment: "Scheduler lain" });
+  assert.equal((await unrelated.service.deleteVoucherProfile(target)).schedulerRemoved, false);
+  assert.equal(unrelated.schedulers.length, 1);
+});
+
+test("hapus profile voucher menolak profile terpakai, bawaan, bulanan, dan pilihan usang", async () => {
+  const { service, removals } = voucherProfileDeletionFixture({ users: [{ profile: "Uji", disabled: "true" }] });
+  const target = { id: "*A", name: "Uji", router: "primary" };
+  for (const [selection, message] of [
+    [target, /masih dipakai/],
+    [{ ...target, id: "*0", name: "default" }, /tidak dapat dihapus/],
+    [{ ...target, id: "*B", name: "Bulanan" }, /tidak dapat dihapus/],
+    [{ ...target, id: "*D" }, /Muat ulang/],
+    [{ ...target, router: "backup" }, /Router MikroTik berubah/],
+  ]) {
+    await assert.rejects(() => service.deleteVoucherProfile(selection), (error) => (
+      error.statusCode === 409 && message.test(error.message)
+    ));
+  }
+  assert.deepEqual(removals, []);
+});
+
+test("kegagalan membersihkan monitor dilaporkan setelah profile berhasil dihapus", async () => {
+  const { service, profiles, schedulers } = voucherProfileDeletionFixture({ failRemoval: "/system/scheduler" });
+  const result = await service.deleteVoucherProfile({ id: "*A", name: "Uji", router: "primary" });
+  assert.equal(profiles.some((profile) => profile.name === "Uji"), false);
+  assert.equal(schedulers.length, 1);
+  assert.equal(result.schedulerRemoved, false);
+  assert.match(result.warning, /Monitor expired/);
+});
+
+test("monitor tetap aktif ketika MikroTik menolak penghapusan profile", async () => {
+  const { service, removals, schedulers } = voucherProfileDeletionFixture({ failRemoval: "/ip/hotspot/user/profile" });
+  await assert.rejects(() => service.deleteVoucherProfile({ id: "*A", name: "Uji", router: "primary" }), /MikroTik menolak/);
+  assert.deepEqual(removals, []);
+  assert.equal(schedulers.length, 1);
+});
+
 test("laporan voucher menghitung pendapatan dari catatan pemakaian dalam rentang tanggal", async () => {
   const profiles = [
     { name: "VCR-1D", "on-login": ':put (",remc,25000,1d,40000,,Disable,15000,")' },
