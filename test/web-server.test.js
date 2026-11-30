@@ -42,6 +42,7 @@ afterEach(async () => {
 async function startServer(dataManager = {}, notificationBot = {}, mikrotikService = {}, hotspotReactivationScheduler = {}, midtransService = null, voucherRevenueSyncScheduler = null, reminderScheduler = null) {
   const activityLog = { push() {}, list: () => [] };
   const authManager = new AuthManager(activityLog);
+  if (!mikrotikService.getHotspotProfiles) mikrotikService.getHotspotProfiles = async () => [];
   const server = new WebServer(
     {
       getTransportStatus: async () => ({}),
@@ -337,6 +338,47 @@ test("API Netwatch menggabungkan AP dengan pelanggan terkait", async () => {
   assert.equal(missing.status, "MISSING");
   assert.equal(missing.linkStatus, "MISSING");
   assert.equal(missing.availableInNetwatch, false);
+});
+
+test("API menyaring profile pelanggan dan menolak penggunaan silang profile voucher", async () => {
+  CONFIG.WEB_API_KEY = "test-api-key";
+  let mutations = 0;
+  const baseUrl = await startServer({
+    getContacts: () => [{ mikrotikProfile: "Paket-Uji" }],
+    getContact: () => ({ id: "kontak", mikrotikProfile: "Paket-Uji" }),
+    addContact: async () => { mutations += 1; },
+    prepareContactUpdate: async () => { mutations += 1; },
+    updateSettings: async () => { mutations += 1; },
+  }, {}, {
+    getHotspotProfiles: async () => [
+      { name: "Paket-Uji", rateLimit: "10M/10M", isVoucher: false },
+      { name: "Voucher-Uji", isVoucher: true },
+    ],
+    saveVoucherProfile: async () => { mutations += 1; },
+  });
+  const request = (path, method = "GET", body) => fetch(`${baseUrl}${path}`, {
+    method,
+    headers: { "x-api-key": "test-api-key", "content-type": "application/json" },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+
+  const profiles = await request("/api/mikrotik/profiles");
+  assert.deepEqual((await profiles.json()).data, [{ name: "Paket-Uji", rateLimit: "10M/10M" }]);
+  const rate = await request("/api/settings", "PUT", { profileMonthlyAmounts: { "VOUCHER-UJI": 10000 } });
+  assert.equal(rate.status, 409);
+  assert.match((await rate.json()).error, /tarif pelanggan/);
+  const assign = { name: "Uji", phoneNumber: "6281234567896", mikrotikUsername: "uji", mikrotikProfile: "voucher-uji" };
+  for (const [path, method] of [["/api/contacts", "POST"], ["/api/contacts/kontak", "PUT"], ["/api/contacts/kontak/hotspot", "POST"]]) {
+    const rejected = await request(path, method, assign);
+    assert.equal(rejected.status, 409);
+    assert.match((await rejected.json()).error, /profile voucher/i);
+  }
+  const conversion = await request("/api/mikrotik/voucher-profiles", "POST", {
+    name: "Paket-Uji", originalName: "Paket-Uji", expiredMode: "rem", validity: "1d",
+  });
+  assert.equal(conversion.status, 409);
+  assert.match((await conversion.json()).error, /dipakai pelanggan/);
+  assert.equal(mutations, 0);
 });
 
 test("API hapus profile voucher menolak akses tanpa autentikasi dan profile pelanggan", async () => {

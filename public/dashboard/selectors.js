@@ -491,12 +491,9 @@ function createDashboardSelectors() {
           const username = String(form[usernameField] || "").trim().toLowerCase();
           if (!username) return;
           const selected = this.hotspotUsers.find((user) => String(user.username || "").trim().toLowerCase() === username);
-          if (selected?.profile) {
-            form[profileField] = selected.profile;
-          }
-          if (selected?.password) {
-            form[passwordField] = selected.password;
-          }
+          if (!selected?.profile || !this.hasMikrotikProfile(selected.profile)) return;
+          form[profileField] = selected.profile;
+          if (selected.password) form[passwordField] = selected.password;
         },
 
         inferPaymentType(contact, options = {}) {

@@ -54,13 +54,21 @@ function parseVoucherProfileMetadata(onLogin = "") {
   const expiredMode = String(parts[1] || "").trim().toLowerCase();
   const validity = String(parts[3] || "").trim();
   return {
-    expiredMode: VOUCHER_EXPIRY_MODES[expiredMode] ? expiredMode : "0",
+    expiredMode: Object.hasOwn(VOUCHER_EXPIRY_MODES, expiredMode) ? expiredMode : "0",
     validity,
     costPrice: Math.max(0, Number(parts[2]) || 0),
     sellingPrice: Math.max(0, Number(parts[4]) || 0),
     lockUser: String(parts[6] || "").trim().toLowerCase() === "enable",
     commission: Math.max(0, Number(parts[7]) || 0),
   };
+}
+
+function isVoucherProfileMetadata(metadata) {
+  return Object.hasOwn(VOUCHER_EXPIRY_MODES, metadata.expiredMode);
+}
+
+function normalizeHotspotProfileName(name) {
+  return sanitizeInput(String(name || "")).toLowerCase();
 }
 
 function parseRouterVoucherUsageDate(dateValue, timeValue, timeZone = DEFAULT_SETTINGS.timezone) {
@@ -269,7 +277,7 @@ function normalizeVoucherProfilePayload(payload = {}) {
   }
 
   const expiredMode = String(payload.expiredMode || "").trim().toLowerCase();
-  if (!VOUCHER_EXPIRY_MODES[expiredMode]) throw new Error("Aturan kedaluwarsa voucher wajib dipilih.");
+  if (!isVoucherProfileMetadata({ expiredMode })) throw new Error("Aturan kedaluwarsa voucher wajib dipilih.");
   const validity = sanitizeInput(String(payload.validity || "")).toLowerCase();
   if (!validity || validity.length > 32 || !/^(?:\d+[wdhms])+$/i.test(validity)) {
     throw new Error("Masa berlaku harus memakai format seperti 4h, 1d, atau 30d.");
@@ -643,6 +651,8 @@ module.exports = {
   buildVoucherRevenueReport,
   generateSecureVoucherCode,
   getVoucherValiditySeconds,
+  isVoucherProfileMetadata,
+  normalizeHotspotProfileName,
   normalizeVoucherCredential,
   normalizeVoucherGenerationPayload,
   normalizeVoucherProfilePayload,

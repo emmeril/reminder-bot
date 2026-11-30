@@ -421,7 +421,7 @@ test("batch voucher dibatalkan jika pembuatan gagal di tengah proses", async () 
 });
 
 test("profile voucher memasang script login, monitor expired, dan memigrasikan komentar lama", async () => {
-  const profiles = [{ ".id": "*p1", name: "4Jam", "shared-users": "1", "on-login": "" }];
+  const profiles = [{ ".id": "*p1", name: "4Jam", "shared-users": "1", "on-login": ':put (",rem,0,4h,0,,Disable,0,")' }];
   const schedulers = [{ ".id": "*s1", name: "4Jam", disabled: "false", comment: "Monitor Profile 4Jam" }];
   const users = [
     { ".id": "*u1", name: "voucher-lama", profile: "4Jam", comment: "voucher-mh123-abc123 Batch lama" },
@@ -615,6 +615,21 @@ test("monitor tetap aktif ketika MikroTik menolak penghapusan profile", async ()
   await assert.rejects(() => service.deleteVoucherProfile({ id: "*A", name: "Uji", router: "primary" }), /MikroTik menolak/);
   assert.deepEqual(removals, []);
   assert.equal(schedulers.length, 1);
+});
+
+test("jenis profile voucher terbaca tanpa scheduler dan penyimpanan tidak mengambil alih profile pelanggan", async () => {
+  const { service, profiles, schedulers } = voucherProfileDeletionFixture();
+  schedulers.length = 0;
+  const roles = await service.getHotspotProfiles();
+  assert.equal(roles.find((profile) => profile.name === "Uji").isVoucher, true);
+  assert.equal(roles.find((profile) => profile.name === "Bulanan").isVoucher, false);
+  const vouchers = await service.getVoucherProfiles();
+  assert.deepEqual(vouchers.profiles.map((profile) => [profile.name, profile.voucherReady]), [["Uji", false]]);
+
+  const base = { name: "Bulanan", validity: "1d", expiredMode: "rem" };
+  await assert.rejects(() => service.saveVoucherProfile(base), /sudah ada/);
+  await assert.rejects(() => service.saveVoucherProfile({ ...base, originalName: "Bulanan" }), /profile pelanggan/i);
+  assert.equal(profiles.find((profile) => profile.name === "Bulanan")["on-login"], "");
 });
 
 test("laporan voucher menghitung pendapatan dari catatan pemakaian dalam rentang tanggal", async () => {

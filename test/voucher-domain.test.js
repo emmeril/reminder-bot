@@ -70,6 +70,7 @@ test("domain voucher menormalkan profile dan permintaan pembuatan tanpa bergantu
   assert.equal(generation.quantity, 10);
   assert.equal(generation.profile, "Voucher-Harian");
   assert.equal(VOUCHER_CHARACTER_SETS[generation.characterSet].includes("0"), false);
+  assert.throws(() => normalizeVoucherProfilePayload({ ...profile, expiredMode: "constructor" }), /Aturan kedaluwarsa/);
   assert.throws(
     () => normalizeVoucherGenerationPayload({ generationType: "BULK", quantity: 501, profile: "VCR" }),
     /Jumlah voucher/

@@ -33,6 +33,7 @@ function registerCustomerRoutes({
   isPrepaidPackage,
   requireRegisteredWhatsAppNumber,
   resolveContactNetworkLink,
+  withCustomerHotspotProfile,
   provisionHotspotContact,
   setHotspotContactAccessMode,
   syncContactIpBindings,
@@ -51,7 +52,8 @@ function registerCustomerRoutes({
   app.post("/api/contacts", requireApiAuth, handleApi(async (req) => {
     await requireRegisteredWhatsAppNumber(req.body.phoneNumber);
     const payload = await resolveContactNetworkLink(req.body);
-    return dataManager.toPublicContact(await dataManager.addContact(payload));
+    const contact = await withCustomerHotspotProfile(payload.mikrotikProfile, "", () => dataManager.addContact(payload));
+    return dataManager.toPublicContact(contact);
   }));
 
   app.put("/api/contacts/:id", requireApiAuth, handleApi(async (req) => {
@@ -62,7 +64,8 @@ function registerCustomerRoutes({
       await requireRegisteredWhatsAppNumber(req.body.phoneNumber);
     }
     const payload = await resolveContactNetworkLink(req.body, current);
-    const prepared = await dataManager.prepareContactUpdate(req.params.id, payload);
+    const prepared = await withCustomerHotspotProfile(payload.mikrotikProfile, current.mikrotikProfile,
+      () => dataManager.prepareContactUpdate(req.params.id, payload));
     if (prepared.hotspotSyncRequired) {
       const result = await provisionHotspotContact(prepared.contact, { sendCredentials: false });
       const latestContact = dataManager.getContact(req.params.id);
@@ -104,7 +107,8 @@ function registerCustomerRoutes({
     };
     if (password !== undefined && password) hotspotPayload.mikrotikPassword = password;
 
-    const prepared = await dataManager.prepareContactUpdate(req.params.id, hotspotPayload);
+    const prepared = await withCustomerHotspotProfile(profile, current.mikrotikProfile,
+      () => dataManager.prepareContactUpdate(req.params.id, hotspotPayload));
     if (!prepared.hotspotSyncRequired) {
       await syncContactIpBindings(prepared.contact, macAddresses);
       const latestContact = dataManager.getContact(req.params.id);
@@ -522,11 +526,13 @@ function registerCustomerRoutes({
   }));
 
   app.post("/api/contacts/:id/payment-amount", requireApiAuth, handleApi(async (req) => {
-    const contact = await dataManager.updateContactPaymentAmount(
+    const useProfileDefault = parseBoolean(req.body.useProfileDefault, false);
+    const profile = useProfileDefault ? dataManager.getContact(req.params.id)?.mikrotikProfile : "";
+    const contact = await withCustomerHotspotProfile(profile, "", () => dataManager.updateContactPaymentAmount(
       req.params.id,
       req.body.monthlyPaymentAmount,
-      { useProfileDefault: parseBoolean(req.body.useProfileDefault, false) }
-    );
+      { useProfileDefault }
+    ));
     return dataManager.toPublicContact(contact);
   }));
 

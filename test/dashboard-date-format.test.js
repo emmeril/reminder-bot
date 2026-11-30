@@ -2233,6 +2233,23 @@ test("profile voucher dapat dibuat dan dipilih untuk batch baru", async () => {
   assert.equal(app.forms.voucherProfile.name, "");
 });
 
+test("akun pelanggan tidak mengisi profile dari saran username voucher", () => {
+  const app = createDashboardApp();
+  app.mikrotikProfiles = [{ name: "Paket-Uji" }];
+  app.hotspotUsers = [
+    { username: "voucher", profile: "Voucher-Uji", password: "voucher-pass" },
+    { username: "pelanggan", profile: "Paket-Uji", password: "customer-pass" },
+  ];
+  app.forms.hotspotAccount.username = "voucher";
+  app.syncHotspotUserToForm("hotspotAccount");
+  assert.equal(app.forms.hotspotAccount.profile, "");
+  assert.equal(app.forms.hotspotAccount.password, "");
+  app.forms.hotspotAccount.username = "pelanggan";
+  app.syncHotspotUserToForm("hotspotAccount");
+  assert.equal(app.forms.hotspotAccount.profile, "Paket-Uji");
+  assert.equal(app.forms.hotspotAccount.password, "customer-pass");
+});
+
 test("tombol hapus profile voucher meminta konfirmasi dan menyegarkan pilihan setelah berhasil", async () => {
   const app = createDashboardApp();
   const profile = { id: "*A", name: "VCR-UJI", canDelete: true, router: "primary" };

@@ -32,13 +32,14 @@ const {
   normalizeHotspotAccessMode,
   normalizeHotspotProvisioningOperation,
   normalizeHotspotProvisioningStatus,
+  normalizeProfileMonthlyAmounts,
 } = require("../customers/domain");
 const registerCustomerRoutes = require("../customers/routes");
 const {
   IP_BINDING_BANDWIDTH_STATUS,
   normalizeMacAddresses,
 } = require("../mikrotik/domain");
-const { normalizeVoucherGenerationPayload } = require("../vouchers/domain");
+const { normalizeHotspotProfileName, normalizeVoucherGenerationPayload } = require("../vouchers/domain");
 const registerVoucherRoutes = require("../vouchers/routes");
 const {
   addMonthsSafely,
@@ -281,6 +282,64 @@ class WebServer {
       ...payload,
       linkedApHost: sanitizeInput(String(matchedMonitor.host || requestedHost)),
     };
+  }
+
+  async refreshHotspotProfileRoles() {
+    const profiles = await this.mikrotikService.getHotspotProfiles();
+    await this.dataManager.rememberVoucherProfiles?.(profiles);
+    return profiles;
+  }
+
+  async loadCustomerHotspotProfiles() {
+    return this.voucherProfileLock.runExclusive("mikrotik-voucher-profiles", async () => {
+      const profiles = await this.refreshHotspotProfileRoles();
+      return profiles.filter((profile) => !profile.isVoucher)
+        .map(({ name, rateLimit }) => ({ name, rateLimit }));
+    });
+  }
+
+  async withCustomerHotspotProfile(profileName, previousName, action) {
+    if (!profileName || sanitizeInput(String(profileName)) === sanitizeInput(String(previousName || ""))) return action();
+    const name = normalizeHotspotProfileName(profileName);
+    if (!name) return action();
+    return this.voucherProfileLock.runExclusive("mikrotik-voucher-profiles", async () => {
+      const profiles = await this.refreshHotspotProfileRoles();
+      if (this.dataManager.isVoucherProfile?.(name) || profiles.some((profile) => (
+        profile.isVoucher && normalizeHotspotProfileName(profile.name) === name
+      ))) {
+        throw Object.assign(new Error(`Profile voucher "${profileName}" tidak bisa dipakai untuk akun pelanggan.`), { statusCode: 409 });
+      }
+      return action();
+    });
+  }
+
+  getDashboardSettings() {
+    return this.dataManager.getDashboardSettings?.() ?? this.dataManager.getSettings();
+  }
+
+  async updateDashboardSettings(payload) {
+    const update = async () => {
+      const settings = await this.dataManager.updateSettings(payload);
+      return this.dataManager.getDashboardSettings?.() ?? settings;
+    };
+    if (payload.profileMonthlyAmounts === undefined) return update();
+
+    return this.voucherProfileLock.runExclusive("mikrotik-voucher-profiles", async () => {
+      const existing = new Map(Object.entries(this.dataManager.getSettings().profileMonthlyAmounts || {})
+        .map(([name, amount]) => [normalizeHotspotProfileName(name), amount]));
+      const requested = normalizeProfileMonthlyAmounts(payload.profileMonthlyAmounts, { strict: true });
+      const changedNames = new Set(Object.entries(requested)
+        .filter(([name, amount]) => existing.get(normalizeHotspotProfileName(name)) !== amount)
+        .map(([name]) => normalizeHotspotProfileName(name)));
+      if (changedNames.size) {
+        const profiles = await this.refreshHotspotProfileRoles();
+        const voucher = profiles.find((profile) => profile.isVoucher && changedNames.has(normalizeHotspotProfileName(profile.name)));
+        if (voucher) {
+          throw Object.assign(new Error(`Profile voucher "${voucher.name}" tidak bisa diberi tarif pelanggan.`), { statusCode: 409 });
+        }
+      }
+      return update();
+    });
   }
 
   async syncContactIpBindings(contact, requestedMacAddresses) {
@@ -2174,7 +2233,7 @@ class WebServer {
       return {
         bot,
         summary: this.dataManager.getDashboardSummary(),
-        settings: this.dataManager.getSettings(),
+        settings: this.getDashboardSettings(),
         branding: this.dataManager.getAppBrandIconMeta?.() || { hasIcon: false, version: "" },
         billingPeriod: getBillingPeriodKey(new Date(), this.dataManager.getTimezone()),
         scheduler: {
@@ -2235,6 +2294,7 @@ class WebServer {
       isPrepaidPackage,
       requireRegisteredWhatsAppNumber,
       resolveContactNetworkLink: (payload, current) => this.resolveContactNetworkLink(payload, current),
+      withCustomerHotspotProfile: (profileName, previousName, action) => this.withCustomerHotspotProfile(profileName, previousName, action),
       provisionHotspotContact: (contact, options) => this.provisionHotspotContact(contact, options),
       setHotspotContactAccessMode: (contact, mode) => this.setHotspotContactAccessMode(contact, mode),
       syncContactIpBindings: (contact, macAddresses) => this.syncContactIpBindings(contact, macAddresses),
@@ -2247,7 +2307,7 @@ class WebServer {
       recoverHotspotAfterPayment: (contact) => this.recoverHotspotAfterPayment(contact),
     });
 
-    this.app.get("/api/mikrotik/profiles", requireApiAuth, handleApi(async () => this.mikrotikService.getHotspotProfiles()));
+    this.app.get("/api/mikrotik/profiles", requireApiAuth, handleApi(async () => this.loadCustomerHotspotProfiles()));
     this.app.get("/api/mikrotik/hotspot-servers", requireApiAuth, handleApi(async () => this.mikrotikService.getHotspotServers()));
     this.app.get("/api/mikrotik/active-users", requireApiAuth, handleApi(async () => this.mikrotikService.getActiveHotspotUsers()));
     this.app.get("/api/mikrotik/hotspot-users", requireApiAuth, handleApi(async (req) => (
@@ -2367,8 +2427,8 @@ class WebServer {
     }));
     this.app.delete("/api/templates/:name", requireApiAuth, handleApi(async (req) => this.templateManager.deleteTemplate(req.params.name)));
 
-    this.app.get("/api/settings", requireApiAuth, handleApi(async () => this.dataManager.getSettings()));
-    this.app.put("/api/settings", requireApiAuth, handleApi(async (req) => this.dataManager.updateSettings(req.body)));
+    this.app.get("/api/settings", requireApiAuth, handleApi(async () => this.getDashboardSettings()));
+    this.app.put("/api/settings", requireApiAuth, handleApi(async (req) => this.updateDashboardSettings(req.body)));
     this.app.put("/api/settings/icon", requireApiAuth, handleApi(async (req) => (
       this.dataManager.saveAppBrandIcon(req.body?.dataUrl)
     )));

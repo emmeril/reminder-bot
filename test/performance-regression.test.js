@@ -72,6 +72,7 @@ test("polling lambat tidak memulai permintaan baru sebelum permintaan sebelumnya
 
 test("respons pencarian lama tidak menimpa username dan profile hasil pencarian terbaru", async () => {
   const { app } = createDashboard();
+  app.mikrotikProfiles = [{ name: "Rumah" }, { name: "Lama" }];
   const pending = [];
   app.api = (url) => new Promise((resolve) => pending.push({ url, resolve }));
   app.forms.hotspotAccount.username = "rumah baru";

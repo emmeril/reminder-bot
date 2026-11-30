@@ -199,10 +199,10 @@ test("semua tab pengaturan memiliki judul dan petunjuk yang mudah dipahami", () 
       "Zona waktu menentukan tanggal dan jam",
     ],
     rates: [
-      "Harga paket WiFi",
-      "Harga awal mengikuti profil MikroTik",
-      "Harga khusus pelanggan dapat diubah",
-      "Muat daftar profil",
+      "Harga paket WiFi pelanggan",
+      "Atur harga awal per profil pelanggan",
+      "Harga khusus bisa diubah di Pelanggan",
+      "Muat daftar profil pelanggan",
     ],
     backup: [
       "Jadwal backup",

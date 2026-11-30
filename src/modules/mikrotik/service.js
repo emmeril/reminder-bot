@@ -14,6 +14,8 @@ const {
   buildVoucherProfileScripts,
   buildVoucherRevenueReport,
   generateSecureVoucherCode,
+  isVoucherProfileMetadata,
+  normalizeHotspotProfileName,
   normalizeVoucherCredential,
   normalizeVoucherGenerationPayload,
   normalizeVoucherProfilePayload,
@@ -59,7 +61,7 @@ function voucherAccountMatchesBatch(user, batchId) {
 function canDeleteVoucherProfile(profile, metadata) {
   return Boolean((profile[".id"] || profile.id)
     && String(profile.name || "").trim().toLowerCase() !== "default"
-    && VOUCHER_EXPIRY_MODES[metadata.expiredMode] && metadata.validity);
+    && isVoucherProfileMetadata(metadata) && metadata.validity);
 }
 
 class MikrotikService {
@@ -117,11 +119,13 @@ class MikrotikService {
 
   async getHotspotProfiles() {
     return this.withConnection(async (conn) => {
-      const profiles = await conn.menu("/ip/hotspot/user/profile").print();
-      return (profiles || [])
+      const profiles = await conn.menu("/ip/hotspot/user/profile").select(["name", "rate-limit", "on-login"]).print();
+      if (!Array.isArray(profiles)) throw new Error("Daftar profile MikroTik tidak valid.");
+      return profiles
         .map((profile) => ({
           name: profile.name,
           rateLimit: readRouterValue(profile, "rate-limit", "rateLimit", ""),
+          isVoucher: isVoucherProfileMetadata(parseVoucherProfileMetadata(readRouterValue(profile, "on-login", "onLogin"))),
         }))
         .filter((profile) => profile.name)
         .sort((a, b) => a.name.localeCompare(b.name, "id-ID"));
@@ -140,13 +144,14 @@ class MikrotikService {
         String(scheduler.name || ""),
         scheduler,
       ]));
-      const rows = (profiles || []).map((profile) => {
+      const rows = (profiles || []).flatMap((profile) => {
         const metadata = parseVoucherProfileMetadata(readRouterValue(profile, "on-login", "onLogin", ""));
+        if (!isVoucherProfileMetadata(metadata) || normalizeHotspotProfileName(profile.name) === "default") return [];
         const scheduler = schedulerByName.get(String(profile.name || ""));
         const schedulerEnabled = Boolean(scheduler)
           && String(scheduler.disabled || "false").toLowerCase() !== "true";
-        const hasExpiryRule = Boolean(VOUCHER_EXPIRY_MODES[metadata.expiredMode] && metadata.validity);
-        return {
+        const hasExpiryRule = Boolean(metadata.validity);
+        return [{
           id: profile[".id"] || profile.id || "",
           name: sanitizeInput(String(profile.name || "")),
           router: connection.label || "",
@@ -161,7 +166,7 @@ class MikrotikService {
           status: hasExpiryRule
             ? (schedulerEnabled ? "READY" : "SCHEDULER_MISSING")
             : "EXPIRY_MISSING",
-        };
+        }];
       }).filter((profile) => profile.name)
         .sort((a, b) => a.name.localeCompare(b.name, "id-ID"));
 
@@ -377,10 +382,17 @@ class MikrotikService {
         conn.menu("/queue/simple").print(),
       ]);
       const lookupName = request.originalName || request.name;
-      const existing = (profiles || []).find((profile) => String(profile.name || "") === lookupName);
+      const existing = request.originalName && (profiles || []).find((profile) => profile.name === request.originalName);
+      if (request.originalName && !existing) {
+        throw Object.assign(new Error("Profile voucher sudah berubah. Muat ulang daftar profile."), { statusCode: 409 });
+      }
+      if (existing && (normalizeHotspotProfileName(existing.name) === "default" || !isVoucherProfileMetadata(
+        parseVoucherProfileMetadata(readRouterValue(existing, "on-login", "onLogin"))
+      ))) {
+        throw Object.assign(new Error("Profile pelanggan tidak dapat diubah menjadi profile voucher. Buat profile voucher baru."), { statusCode: 409 });
+      }
       const conflicting = (profiles || []).find((profile) => (
-        String(profile.name || "") === request.name
-        && String(profile[".id"] || profile.id || "") !== String(existing?.[".id"] || existing?.id || "")
+        normalizeHotspotProfileName(profile.name) === normalizeHotspotProfileName(request.name) && profile !== existing
       ));
       if (conflicting) throw new Error(`Profile "${request.name}" sudah ada di MikroTik.`);
 

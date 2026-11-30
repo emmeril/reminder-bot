@@ -235,6 +235,9 @@ async function bootstrap() {
   process.once("unhandledRejection", handleUnhandledRejection);
 
   await webServer.start();
+  void trackBackgroundTask(webServer.loadCustomerHotspotProfiles().catch((error) => {
+    activityLog.push("warn", "mikrotik", `Sinkronisasi jenis profile gagal: ${error.message}`);
+  }));
   void trackBackgroundTask(voucherRevenueSyncScheduler.processSync().catch((error) => {
     activityLog.push("error", "voucher", `Sinkronisasi awal pendapatan voucher gagal: ${error.message}`);
   }));

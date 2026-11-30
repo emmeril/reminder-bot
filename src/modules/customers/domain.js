@@ -99,7 +99,8 @@ function normalizeProfileMonthlyAmounts(value, { strict = false } = {}) {
   }
 
   const normalized = new Map();
-  for (const [rawProfile, rawAmount] of Object.entries(value).slice(0, 200)) {
+  const entries = Object.entries(value);
+  for (const [rawProfile, rawAmount] of strict ? entries.slice(0, 200) : entries) {
     const profile = sanitizeInput(String(rawProfile || ""));
     if (!profile || rawAmount === "" || rawAmount === null || rawAmount === undefined) continue;
     const amount = Number(rawAmount);

@@ -1,4 +1,5 @@
 const { sanitizeInput } = require("../../utils");
+const { normalizeHotspotProfileName, normalizeVoucherProfilePayload } = require("./domain");
 
 function registerVoucherRoutes({
   app,
@@ -55,11 +56,23 @@ function registerVoucherRoutes({
 
   app.post("/api/mikrotik/voucher-profiles", requireApiAuth, handleApi(async (req) => (
     voucherProfileLock.runExclusive("mikrotik-voucher-profiles", async () => {
+      const request = normalizeVoucherProfilePayload(req.body);
+      const names = [request.name, request.originalName].filter(Boolean).map(normalizeHotspotProfileName);
+      const usedProfile = dataManager.getContacts().find((contact) => names.includes(normalizeHotspotProfileName(contact.mikrotikProfile)));
+      if (usedProfile) {
+        throw Object.assign(new Error(`Profile "${usedProfile.mikrotikProfile}" masih dipakai pelanggan.`), { statusCode: 409 });
+      }
       if (typeof dataManager.storeVoucherBatches === "function") {
         const legacyBatches = await mikrotikService.getHotspotVoucherBatches({ limit: 100 });
         await dataManager.storeVoucherBatches(legacyBatches);
       }
-      return mikrotikService.saveVoucherProfile(req.body);
+      const saved = await mikrotikService.saveVoucherProfile(request);
+      try {
+        await dataManager.rememberVoucherProfiles?.([{ name: saved.name, isVoucher: true }]);
+      } catch (error) {
+        activityLog.push("warn", "voucher-profile", "Gagal menyimpan jenis profile voucher", { error: error.message });
+      }
+      return saved;
     })
   )));
 

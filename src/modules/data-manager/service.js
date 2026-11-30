@@ -35,6 +35,7 @@ const {
 } = require("../../utils");
 const CustomerDataManager = require("./customers");
 const { parseAppIconDataUrl } = require("../../branding-icon");
+const { normalizeHotspotProfileName } = require("../vouchers/domain");
 
 class DataManager extends CustomerDataManager {
   getSettings() {
@@ -45,6 +46,33 @@ class DataManager extends CustomerDataManager {
     delete settings.autoRescheduleMonthly;
     delete settings.notifyAdminsOnPaymentReset;
     delete settings.lastPaymentResetPeriod;
+    return settings;
+  }
+
+  isVoucherProfile(name) {
+    return (this.settings.voucherProfileNames || []).includes(normalizeHotspotProfileName(name));
+  }
+
+  async rememberVoucherProfiles(profiles) {
+    const current = this.settings.voucherProfileNames || [];
+    const known = new Set(current);
+    for (const profile of profiles) {
+      const name = normalizeHotspotProfileName(profile.name);
+      if (!name) continue;
+      if (profile.isVoucher === true) known.add(name);
+      if (profile.isVoucher === false) known.delete(name);
+    }
+    if (known.size === current.length && current.every((name) => known.has(name))) return;
+    await this.withDataMutation(async () => {
+      this.settings = { ...this.settings, voucherProfileNames: [...known].sort() };
+      await this.saveSettings();
+    });
+  }
+
+  getDashboardSettings() {
+    const { voucherProfileNames, ...settings } = this.getSettings();
+    settings.profileMonthlyAmounts = Object.fromEntries(Object.entries(settings.profileMonthlyAmounts)
+      .filter(([name]) => !this.isVoucherProfile(name)));
     return settings;
   }
 
@@ -80,8 +108,8 @@ class DataManager extends CustomerDataManager {
   }
 
   getProfileMonthlyAmount(profileName) {
-    const profile = sanitizeInput(String(profileName || "")).toLowerCase();
-    if (!profile) return null;
+    const profile = normalizeHotspotProfileName(profileName);
+    if (!profile || this.isVoucherProfile(profile)) return null;
     const entries = Object.entries(this.getSettings().profileMonthlyAmounts || {});
     const match = entries.find(([name]) => name.toLowerCase() === profile);
     return match ? Number(match[1]) : null;
@@ -131,6 +159,16 @@ class DataManager extends CustomerDataManager {
       const requestedProfileMonthlyAmounts = payload.profileMonthlyAmounts !== undefined
         ? normalizeProfileMonthlyAmounts(payload.profileMonthlyAmounts, { strict: true })
         : current.profileMonthlyAmounts;
+      const existingVoucherRates = Object.entries(current.profileMonthlyAmounts)
+        .filter(([name]) => this.isVoucherProfile(name));
+      const existingRatesByName = new Map(existingVoucherRates.map(([name, amount]) => [normalizeHotspotProfileName(name), amount]));
+      const customerRates = Object.entries(requestedProfileMonthlyAmounts).filter(([name, amount]) => {
+        if (!this.isVoucherProfile(name)) return true;
+        if (existingRatesByName.get(normalizeHotspotProfileName(name)) !== amount) {
+          throw Object.assign(new Error(`Profile voucher "${name}" tidak bisa diberi tarif pelanggan.`), { statusCode: 409 });
+        }
+        return false;
+      });
       this.settings = {
         ...current,
         dashboardTitle: payload.dashboardTitle !== undefined ? sanitizeInput(payload.dashboardTitle) || current.dashboardTitle : current.dashboardTitle,
@@ -206,7 +244,7 @@ class DataManager extends CustomerDataManager {
         enableDatabaseBackupToTelegram: payload.enableDatabaseBackupToTelegram !== undefined
           ? parseBoolean(payload.enableDatabaseBackupToTelegram, current.enableDatabaseBackupToTelegram)
           : current.enableDatabaseBackupToTelegram,
-        profileMonthlyAmounts: requestedProfileMonthlyAmounts,
+        profileMonthlyAmounts: Object.fromEntries([...customerRates, ...existingVoucherRates]),
         mikrotikBackupLastRunDate: payload.mikrotikBackupLastRunDate !== undefined
           ? sanitizeInput(payload.mikrotikBackupLastRunDate)
           : current.mikrotikBackupLastRunDate,

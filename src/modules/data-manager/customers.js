@@ -92,6 +92,9 @@ class CustomerDataManager extends DataManagerCore {
     const profile = payload.mikrotikProfile !== undefined
       ? sanitizeInput(String(payload.mikrotikProfile || ""))
       : sanitizeInput(String(current.mikrotikProfile || ""));
+    if (profile !== sanitizeInput(String(current.mikrotikProfile || "")) && this.isVoucherProfile(profile)) {
+      throw Object.assign(new Error(`Profile voucher "${profile}" tidak bisa dipakai untuk akun pelanggan.`), { statusCode: 409 });
+    }
     const password = payload.mikrotikPassword !== undefined
       ? sanitizeInput(String(payload.mikrotikPassword || ""))
       : sanitizeInput(String(current.mikrotikPassword || ""));

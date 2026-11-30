@@ -261,6 +261,31 @@ test("riwayat pendapatan voucher tersimpan permanen dan memperbarui status vouch
   assert.equal(revenueSaveCalls, 1);
 });
 
+test("tarif milik profile voucher disimpan tetapi dikecualikan dari tarif pelanggan", async () => {
+  const contact = { id: "tarif-lama", name: "Uji", phoneNumber: "6281234567890", mikrotikProfile: "Free1", monthlyPaymentAmount: 22000 };
+  const manager = createManager(contact);
+  manager.settings.profileMonthlyAmounts = { Free1: 70000, Rumah: 45000 };
+  await manager.rememberVoucherProfiles([{ name: "free1", isVoucher: true }, { name: "Rumah", isVoucher: false }]);
+
+  assert.equal(manager.getProfileMonthlyAmount(" FREE1 "), null);
+  assert.equal(manager.getProfileMonthlyAmount("rumah"), 45000);
+  assert.deepEqual(manager.getDashboardSettings().profileMonthlyAmounts, { Rumah: 45000 });
+  assert.equal(manager.getDashboardSettings().voucherProfileNames, undefined);
+  await assert.rejects(() => manager.updateSettings({ profileMonthlyAmounts: { fReE1: 80000 } }), /profile voucher/i);
+  await manager.updateSettings({ profileMonthlyAmounts: { Rumah: 50000 } });
+  assert.equal(manager.getSettings().profileMonthlyAmounts.Free1, 70000);
+  assert.equal(manager.getProfileMonthlyAmount("Rumah"), 50000);
+  assert.equal(manager.getContact(contact.id).monthlyPaymentAmount, 22000);
+
+  const reopened = createManager(contact);
+  reopened.settings = structuredClone(manager.settings);
+  assert.equal(reopened.getProfileMonthlyAmount("free1"), null);
+  const customerRates = Object.fromEntries(Array.from({ length: 200 }, (_, index) => [`Pelanggan-${index}`, 50000]));
+  await reopened.updateSettings({ profileMonthlyAmounts: customerRates });
+  assert.deepEqual(reopened.getDashboardSettings().profileMonthlyAmounts, customerRates);
+  assert.equal(reopened.getSettings().profileMonthlyAmounts.Free1, 70000);
+});
+
 test("seluruh riwayat batch voucher dapat dimuat tanpa batas 100 batch", () => {
   const manager = createManager({ id: "contact-placeholder", phoneNumber: "6281234567890" });
   for (let index = 0; index < 125; index += 1) {
