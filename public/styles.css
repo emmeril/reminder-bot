@@ -834,6 +834,20 @@ table tbody tr:hover { background: #fafaff; }
 .customer-data-actions { display: grid; width: 100%; grid-template-columns: 1.35fr 1fr 1fr; gap: 7px; }
 .customer-data-actions button { display: inline-flex; width: 100%; min-width: 0; min-height: 36px; align-items: center; justify-content: center; gap: 7px; padding: 8px 10px !important; border-radius: 9px !important; font-size: 10px !important; line-height: 1.2; white-space: nowrap; }
 .customer-data-actions button i { width: 12px; flex: 0 0 12px; margin-right: 0 !important; text-align: center; }
+.customer-edit-button,
+.voucher-profile-edit-button {
+  color: var(--ui-ink);
+  border: 1px solid var(--ui-warning);
+  background: #facc15;
+}
+.panel-shell button.voucher-profile-edit-button {
+  border-radius: 8px !important;
+}
+.customer-delete-button {
+  color: var(--ui-surface);
+  border: 1px solid var(--ui-danger);
+  background: var(--ui-danger);
+}
 .customer-hotspot-action-grid { display: grid; width: 100%; grid-template-columns: 1fr; gap: 6px; }
 .customer-hotspot-action-grid button { display: inline-flex; width: 100%; min-width: 0; min-height: 34px; align-items: center; justify-content: center; gap: 5px; padding: 7px 8px !important; border-radius: 9px !important; font-size: 10px !important; line-height: 1.2; white-space: nowrap; }
 .customer-hotspot-action-grid button i { width: 12px; flex: 0 0 12px; margin-right: 0 !important; text-align: center; }
@@ -841,6 +855,29 @@ table tbody tr:hover { background: #fafaff; }
 .customer-action-group .customer-account-send-button { display: inline-flex; min-height: 34px; align-items: center; justify-content: center; border-color: #059669 !important; border-radius: 9px !important; background: #059669 !important; }
 .panel-shell .customer-action-group .customer-account-send-button { border-radius: 9px !important; }
 .customer-action-group .customer-account-send-button:hover { border-color: #047857 !important; background: #047857 !important; }
+.customer-hotspot-account-actions .customer-account-send-button {
+  border-color: #047857 !important;
+  background: #047857 !important;
+}
+.customer-hotspot-account-actions .customer-account-send-button:hover {
+  border-color: var(--ui-primary-dark) !important;
+  background: var(--ui-primary-dark) !important;
+}
+.hotspot-account-access-button {
+  color: var(--primary-dark);
+  border: 1px solid var(--primary);
+  background: #eff6ff;
+}
+.hotspot-reactivate-button {
+  color: var(--ui-primary);
+  border: 1px solid var(--ui-primary);
+  background: var(--ui-primary-soft);
+}
+.hotspot-access-mode-button {
+  color: var(--ui-ink-soft);
+  border: 1px solid var(--ui-border-strong);
+  background: var(--ui-surface-soft);
+}
 .customer-name, .customer-meta { display: block; }
 .customer-name { color: #344054; font-size: 13px; font-weight: 700; }
 .customer-meta { margin-top: 3px; color: #8a94a5; font-size: 11px; }
@@ -1270,6 +1307,15 @@ input:focus, textarea:focus, select:focus, .currency-input-group:focus-within {
   border-color: var(--primary-dark) !important;
   background: var(--primary-dark) !important;
 }
+.hotspot-create-button,
+.billing-action-trigger {
+  --ui-primary: var(--primary);
+  --ui-primary-dark: var(--primary-dark);
+}
+.voucher-bulk-delete-button {
+  --ui-primary: var(--ui-danger);
+  --ui-primary-dark: #8b251f;
+}
 .panel-shell button.ui-secondary-button,
 .dashboard-modal-overlay button.ui-secondary-button {
   color: var(--primary-dark) !important;
@@ -1282,11 +1328,9 @@ input:focus, textarea:focus, select:focus, .currency-input-group:focus-within {
   border-color: #60a5fa !important;
   background: #dbeafe !important;
 }
-.panel-shell button.billing-action-trigger,
 .dashboard-modal-overlay .billing-action-footer button.ui-secondary-button {
   border-color: #2563eb !important;
 }
-.panel-shell button.billing-action-trigger:hover,
 .dashboard-modal-overlay .billing-action-footer button.ui-secondary-button:hover {
   border-color: #1d4ed8 !important;
 }

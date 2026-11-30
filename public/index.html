@@ -282,7 +282,7 @@
               <p class="mt-1 text-sm text-ink/60">Data pelanggan, tagihan, dan layanan hotspot kini dipisahkan agar lebih mudah dibaca.</p>
             </div>
             <div class="customer-heading-actions">
-              <button type="button" x-show="activeContactTab === 'hotspot'" @click="openHotspotAccountModal()" class="bg-clay px-4 py-2 text-sm font-semibold text-white transition hover:bg-ink">
+              <button type="button" x-show="activeContactTab === 'hotspot'" @click="openHotspotAccountModal()" class="ui-primary-button hotspot-create-button px-4 py-2 text-sm font-semibold transition">
                 <i class="fa-solid fa-wifi mr-2"></i>Buat akun hotspot
               </button>
               <button type="button" @click="openContactCreateModal()" class="bg-moss px-4 py-2 text-sm font-semibold text-white transition hover:bg-ink">
@@ -350,8 +350,8 @@
                         <td class="px-4 py-4" data-label="Aksi">
                           <div class="customer-action-group customer-data-actions customer-row-actions">
                             <button type="button" @click="openAccountDeliveryModal(contact)" class="customer-account-send-button border border-emerald-600 bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700"><i class="fa-brands fa-whatsapp mr-1.5"></i>Kirim Akun</button>
-                            <button type="button" @click="openContactEditModal(contact)" class="border border-moss/20 bg-moss/5 px-3 py-2 text-xs font-semibold text-moss transition hover:bg-moss hover:text-white"><i class="fa-solid fa-pen-to-square mr-1.5"></i>Edit</button>
-                            <button type="button" @click="removeContact(contact)" class="border border-clay/20 bg-clay/5 px-3 py-2 text-xs font-semibold text-clay transition hover:bg-clay hover:text-white"><i class="fa-solid fa-trash mr-1.5"></i>Hapus</button>
+                            <button type="button" @click="openContactEditModal(contact)" class="customer-edit-button px-3 py-2 text-xs font-semibold transition"><i class="fa-solid fa-pen-to-square mr-1.5"></i>Edit</button>
+                            <button type="button" @click="removeContact(contact)" class="customer-delete-button px-3 py-2 text-xs font-semibold transition"><i class="fa-solid fa-trash mr-1.5"></i>Hapus</button>
                           </div>
                         </td>
                       </tr>
@@ -437,7 +437,7 @@
                               @click="openBillingActionModal(contact, $el)"
                               :disabled="!hasBillingActions(contact)"
                               :title="hasBillingActions(contact) ? 'Kelola tagihan pelanggan' : 'Tidak ada aksi tagihan yang tersedia'"
-                              class="billing-action-trigger ui-secondary-button px-3 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+                              class="billing-action-trigger ui-primary-button px-3 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               <i class="fa-solid fa-sliders"></i>
                               <span x-text="hasBillingActions(contact) ? 'Kelola' : 'Tidak tersedia'"></span>
@@ -533,13 +533,13 @@
                           <div class="customer-action-group customer-hotspot-action-grid customer-hotspot-account-actions customer-row-actions">
                             <button type="button" @click="openAccountDeliveryModal(contact)" class="customer-account-send-button border border-emerald-600 bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700"><i class="fa-brands fa-whatsapp mr-1.5"></i>Kirim Akun</button>
                             <button x-show="canRetryHotspotProvisioning(contact)" type="button" @click="retryHotspotProvisioning(contact)" class="border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700"><i class="fa-solid fa-rotate mr-1.5"></i>Coba lagi</button>
-                            <button type="button" @click="openHotspotAccountModal(contact)" class="border border-moss/20 bg-moss/5 px-3 py-2 text-xs font-semibold text-moss"><i class="fa-solid fa-gear mr-1.5"></i><span x-text="hasMikrotikAccess(contact) ? 'Atur akses' : 'Buat akses'"></span></button>
+                            <button type="button" @click="openHotspotAccountModal(contact)" class="hotspot-account-access-button px-3 py-2 text-xs font-semibold transition"><i class="fa-solid fa-gear mr-1.5"></i><span x-text="hasMikrotikAccess(contact) ? 'Atur akses' : 'Buat akses'"></span></button>
                           </div>
                         </td>
                         <td class="px-4 py-4" data-label="Aksi Layanan">
                           <div class="customer-action-group customer-hotspot-action-grid customer-hotspot-service-actions customer-row-actions">
-                            <button x-show="contact.mikrotikUsername && contact.mikrotikProfile && canReactivateHotspot(contact)" type="button" @click="reactivateHotspotContact(contact)" class="border border-moss/20 bg-white px-3 py-2 text-xs font-semibold text-moss"><i class="fa-solid fa-power-off mr-1.5"></i>Aktifkan sekarang</button>
-                            <button x-show="canConfigureHotspotAccessMode(contact)" :id="'hotspot-access-mode-' + contact.id" type="button" @click="openHotspotAccessModeModal(contact, $event.currentTarget)" class="border border-moss/20 bg-moss/5 px-3 py-2 text-xs font-semibold text-moss"><i class="fa-solid fa-sliders mr-1.5"></i>Mode akses</button>
+                            <button x-show="contact.mikrotikUsername && contact.mikrotikProfile && canReactivateHotspot(contact)" type="button" @click="reactivateHotspotContact(contact)" class="hotspot-reactivate-button px-3 py-2 text-xs font-semibold transition"><i class="fa-solid fa-power-off mr-1.5"></i>Aktifkan sekarang</button>
+                            <button x-show="canConfigureHotspotAccessMode(contact)" :id="'hotspot-access-mode-' + contact.id" type="button" @click="openHotspotAccessModeModal(contact, $event.currentTarget)" class="hotspot-access-mode-button px-3 py-2 text-xs font-semibold transition"><i class="fa-solid fa-sliders mr-1.5"></i>Mode akses</button>
                             <button x-show="contact.mikrotikUsername && contact.mikrotikProfile && !isPrepaidPackage(contact)" type="button" @click="openHotspotScheduleModal(contact)" class="customer-schedule-button border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800"><i class="fa-solid fa-calendar-days mr-1.5"></i>Atur jadwal</button>
                           </div>
                         </td>
@@ -782,7 +782,7 @@
                     x-text="'Pilih semua hasil (' + filteredVoucherBatchVouchers.length + ')'"></button>
                   <p class="voucher-selection-count" role="status" x-text="selectedVouchers.length + ' voucher dipilih'"></p>
                   <button x-show="selectedVouchers.length" type="button" class="ui-secondary-button" @click="clearVoucherSelection()">Kosongkan pilihan</button>
-                  <button type="button" class="ui-secondary-button bg-clay" @click="removeSelectedVouchers()"
+                  <button type="button" class="ui-primary-button voucher-bulk-delete-button" @click="removeSelectedVouchers()"
                     :disabled="loading.voucherHistory || !selectedVouchers.length">Hapus terpilih</button>
                   <p x-show="filteredVoucherBatchVouchers.length > voucherSelectionLimit" class="voucher-selection-limit"
                     x-text="'Maksimal ' + voucherSelectionLimit + ' voucher sekali hapus.'"></p>
@@ -943,7 +943,7 @@
                         <td x-text="profile.validity || '-' "></td>
                         <td x-text="voucherExpiryModes.find(mode => mode.value === profile.expiredMode)?.label || 'Belum diatur'"></td>
                         <td><span class="voucher-profile-status" :class="profile.voucherReady ? 'ready' : 'warning'" x-text="profile.voucherReady ? 'Siap voucher' : (profile.status === 'SCHEDULER_MISSING' ? 'Monitor tidak aktif' : 'Masa berlaku belum diatur')"></span></td>
-                        <td><button :id="'voucher-profile-edit-' + profile.name" type="button" @click="editVoucherProfile(profile); openVoucherProfileModal($event.currentTarget)" class="ui-secondary-button">Atur</button></td>
+                        <td><button :id="'voucher-profile-edit-' + profile.name" type="button" @click="editVoucherProfile(profile); openVoucherProfileModal($event.currentTarget)" class="voucher-profile-edit-button"><i class="fa-solid fa-pen-to-square mr-1.5" aria-hidden="true"></i>Edit</button></td>
                       </tr>
                     </template>
                     <tr x-show="!voucherProfiles.length"><td colspan="5" class="voucher-profile-empty">Belum ada profile MikroTik.</td></tr>
