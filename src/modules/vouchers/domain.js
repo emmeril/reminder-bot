@@ -17,9 +17,10 @@ const VOUCHER_CHARACTER_SETS = Object.freeze({
 const VOUCHER_EXPIRY_MODES = Object.freeze({
   rem: { label: "Hapus saat kedaluwarsa", action: "remove", recordsUsage: false },
   ntf: { label: "Batasi saat kedaluwarsa", action: "set limit-uptime=1s", recordsUsage: false },
-  remc: { label: "Hapus dan catat pemakaian", action: "remove", recordsUsage: true },
-  ntfc: { label: "Batasi dan catat pemakaian", action: "set limit-uptime=1s", recordsUsage: true },
+  remc: { label: "Hapus dan catat pendapatan", action: "remove", recordsUsage: true },
+  ntfc: { label: "Batasi dan catat pendapatan", action: "set limit-uptime=1s", recordsUsage: true },
 });
+const VOUCHER_USAGE_COMMENT = "reminder-bot-voucher-usage";
 
 const ROUTER_MONTH_NUMBERS = Object.freeze({
   jan: 1,
@@ -109,15 +110,35 @@ function parseVoucherBatchComment(value) {
 }
 
 function parseVoucherUsageRecord(script, profileFinancials, timeZone = DEFAULT_SETTINGS.timezone) {
-  if (String(script?.comment || "").trim().toLowerCase() !== "mikhmon") return null;
+  const tag = String(script?.comment || "").trim().toLowerCase();
+  const usageOnly = tag === VOUCHER_USAGE_COMMENT;
+  if (!usageOnly && tag !== "mikhmon") return null;
   const parts = String(script.name || "").split("-|-");
-  if (parts.length < 10) return null;
-  const service = String(parts[9] || "hotspot").trim().toLowerCase();
-  const profile = sanitizeInput(String(parts[7] || ""));
+  const batchId = usageOnly ? parts[4] : parseVoucherBatchComment(parts[8])?.batchId;
+  if (usageOnly && (parts.length !== 5 || !/^[a-z0-9]+-[a-f0-9]+$/i.test(batchId || ""))) return null;
+  if (!usageOnly && (parts.length < 10 || String(parts[9] || "hotspot").trim().toLowerCase() !== "hotspot")) return null;
+  const profile = sanitizeInput(String(parts[usageOnly ? 3 : 7] || ""));
   const username = sanitizeInput(String(parts[2] || ""));
   const usageDate = parseRouterVoucherUsageDate(parts[0], parts[1], timeZone);
-  if (service !== "hotspot" || !profile || !username || !usageDate) return null;
-  const financials = profileFinancials.get(profile) || {};
+  if (!profile || !username || !usageDate) return null;
+  const rawRecord = [
+    String(script.name || ""),
+    String(script.owner || ""),
+    String(script.source || ""),
+    String(script.comment || ""),
+  ].join("\u001f");
+  const entry = {
+    id: `voucher-usage-${crypto.createHash("sha256").update(rawRecord).digest("hex")}`,
+    routerScriptId: sanitizeInput(String(script[".id"] || script.id || "")),
+    username,
+    profile,
+    usedAt: usageDate.date.toISOString(),
+    period: usageDate.period,
+    batchId: batchId || "",
+  };
+  if (usageOnly) return { ...entry, usageOnly: true };
+
+  const financials = profileFinancials?.get(profile) || {};
   const recordedPrice = Math.max(0, Number(parts[3]) || 0);
   const readRecordedMoney = (index, fallback) => {
     if (index < parts.length && String(parts[index] ?? "").trim() !== "") {
@@ -126,30 +147,14 @@ function parseVoucherUsageRecord(script, profileFinancials, timeZone = DEFAULT_S
     }
     return Math.max(0, Number(fallback) || 0);
   };
-  const amount = recordedPrice || Math.max(0, Number(financials.sellingPrice || financials.costPrice) || 0);
-  const costPrice = readRecordedMoney(10, financials.costPrice);
-  const commission = readRecordedMoney(11, financials.commission);
-  const rawRecord = [
-    String(script.name || ""),
-    String(script.owner || ""),
-    String(script.source || ""),
-    String(script.comment || ""),
-  ].join("\u001f");
-  const batch = parseVoucherBatchComment(parts[8]);
   return {
-    id: `voucher-usage-${crypto.createHash("sha256").update(rawRecord).digest("hex")}`,
-    routerScriptId: sanitizeInput(String(script[".id"] || script.id || "")),
-    username,
-    profile,
-    amount,
-    costPrice,
-    commission,
-    usedAt: usageDate.date.toISOString(),
-    period: usageDate.period,
+    ...entry,
+    amount: recordedPrice || Math.max(0, Number(financials.sellingPrice || financials.costPrice) || 0),
+    costPrice: readRecordedMoney(10, financials.costPrice),
+    commission: readRecordedMoney(11, financials.commission),
     validity: sanitizeInput(String(parts[6] || "")),
     address: sanitizeInput(String(parts[4] || "")),
     macAddress: sanitizeInput(String(parts[5] || "")),
-    batchId: batch?.batchId || "",
   };
 }
 
@@ -209,6 +214,7 @@ function buildVoucherRevenueReport(entries = [], options = {}) {
   )) || DEFAULT_SETTINGS.timezone;
   const periodEntries = Array.from(entries)
     .filter((entry) => {
+      if (entry?.usageOnly === true) return false;
       const dateKey = getZonedDateKey(entry?.usedAt, timeZone);
       return dateKey && dateKey >= range.dateFrom && dateKey <= range.dateTo;
     })
@@ -404,7 +410,28 @@ function buildVoucherProfileScripts(profile) {
   const reportPrice = profile.sellingPrice || profile.costPrice;
   const recordScript = mode.recordsUsage
     ? `; :local mac $"mac-address"; :local time [/system clock get time ]; /system script add name="$date-|-$time-|-$user-|-${reportPrice}-|-$address-|-$mac-|-${profile.validity}-|-${profile.name}-|-$comment-|-hotspot-|-${profile.costPrice}-|-${profile.commission}" owner="$month$year" source="$date" comment="mikhmon"`
-    : "";
+    : `;
+        :local usageBatch "";
+        :if ([:pick $comment 0 3] = "vc|") do={
+          :local batchText [:pick $comment 3 [:len $comment]];
+          :local separator [:find $batchText "|"];
+          :if ([:typeof $separator] = "num") do={ :set usageBatch [:pick $batchText 0 $separator]; };
+        };
+        :if ([:pick $comment 0 8] = "voucher-") do={
+          :local separator [:find $comment " "];
+          :if ([:typeof $separator] != "num") do={ :set separator [:len $comment]; };
+          :set usageBatch [:pick $comment 8 $separator];
+        };
+        :if ($usageBatch ~ "^[A-Za-z0-9]+-[A-Fa-f0-9]+\\$") do={
+          :do {
+            /system script add name="$date-|-$time-|-$user-|-${profile.name}-|-$usageBatch" owner="$month$year" source="$date" comment="${VOUCHER_USAGE_COMMENT}";
+          } on-error={
+            :if ([/ip hotspot user get $voucherUserId comment] = $exp) do={
+              /ip hotspot user set comment=$comment $voucherUserId;
+            };
+            :error "Voucher usage could not be recorded";
+          };
+        }`;
   const header = `:put (",${profile.expiredMode},${profile.costPrice},${profile.validity},${profile.sellingPrice},,${lockMode},${profile.commission},")`;
   const activation = `;
   ${dateTimeScript}
@@ -610,6 +637,7 @@ function generateSecureVoucherCode(length, characters) {
 module.exports = {
   VOUCHER_CHARACTER_SETS,
   VOUCHER_EXPIRY_MODES,
+  VOUCHER_USAGE_COMMENT,
   buildVoucherProfileScripts,
   buildVoucherScriptUpdatePlan,
   buildVoucherRevenueReport,

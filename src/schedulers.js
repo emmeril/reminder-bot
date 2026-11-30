@@ -1298,7 +1298,7 @@ class VoucherRevenueSyncScheduler {
     const storage = await this.dataManager.storeVoucherRevenueEntries(records);
     const recordIds = records.map((record) => record.id);
     if (!this.dataManager.hasVoucherRevenueEntries(recordIds)) {
-      throw new Error("Verifikasi penyimpanan riwayat pendapatan voucher gagal.");
+      throw new Error("Verifikasi penyimpanan riwayat pemakaian voucher gagal.");
     }
 
     let archived = 0;
@@ -1310,7 +1310,7 @@ class VoucherRevenueSyncScheduler {
         const batches = await this.mikrotikService.getHotspotVoucherBatches({
           limit: "all",
           knownBatches,
-          knownUsageEntries: this.dataManager.getVoucherRevenueEntries(),
+          knownUsageEntries: this.dataManager.getVoucherUsageEntries?.() ?? this.dataManager.getVoucherRevenueEntries(),
           timeZone,
         });
         const previouslyArchived = new Set(knownBatches.flatMap((batch) => (
@@ -1346,7 +1346,7 @@ class VoucherRevenueSyncScheduler {
     }
 
     if (storage.saved > 0 || archived > 0 || cleanup.removed > 0 || cleanup.failed > 0 || cleanup.skipped > 0) {
-      this.activityLog.push("info", "voucher", "Sinkronisasi pendapatan voucher selesai", {
+      this.activityLog.push("info", "voucher", "Sinkronisasi pemakaian voucher selesai", {
         found: records.length,
         stored: storage.saved,
         totalStored: storage.total,

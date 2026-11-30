@@ -3,6 +3,7 @@ const test = require("node:test");
 
 const {
   VOUCHER_CHARACTER_SETS,
+  VOUCHER_EXPIRY_MODES,
   buildVoucherProfileScripts,
   buildVoucherRevenueReport,
   getVoucherValiditySeconds,
@@ -89,7 +90,10 @@ test("script profile hanya mencatat pendapatan untuk mode yang mendukung riwayat
 
   assert.match(recorded.onLogin, /system script add/);
   assert.match(recorded.onLogin, /comment="mikhmon"/);
-  assert.doesNotMatch(unrecorded.onLogin, /system script add/);
+  assert.match(unrecorded.onLogin, /comment="reminder-bot-voucher-usage"/);
+  assert.doesNotMatch(unrecorded.onLogin, /comment="mikhmon"/);
+  assert.equal(VOUCHER_EXPIRY_MODES.remc.label, "Hapus dan catat pendapatan");
+  assert.equal(VOUCHER_EXPIRY_MODES.ntfc.label, "Batasi dan catat pendapatan");
 });
 
 test("catatan pemakaian dan ringkasan pendapatan mempunyai ID stabil", () => {

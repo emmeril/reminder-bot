@@ -10,6 +10,7 @@ const { CONFIG, DEFAULT_SETTINGS } = require("../../config");
 const {
   VOUCHER_CHARACTER_SETS,
   VOUCHER_EXPIRY_MODES,
+  VOUCHER_USAGE_COMMENT,
   buildVoucherProfileScripts,
   buildVoucherRevenueReport,
   generateSecureVoucherCode,
@@ -199,6 +200,14 @@ class MikrotikService {
         row.unusedUsers.delete(username);
         row.usedUsers.add(username);
       };
+      const markReportedUse = (entry) => {
+        const row = statsByProfile.get(sanitizeInput(String(entry?.profile || "")));
+        const username = sanitizeInput(String(entry?.username || ""));
+        if (!row || !username) return;
+        if (entry.usageOnly === true || VOUCHER_EXPIRY_MODES[row.expiredMode]?.recordsUsage) {
+          markUsed(row, username);
+        }
+      };
 
       for (const user of users || []) {
         const profileName = sanitizeInput(String(user.profile || ""));
@@ -218,22 +227,19 @@ class MikrotikService {
       }
 
       for (const script of reportScripts || []) {
-        if (String(script.comment || "").trim().toLowerCase() !== "mikhmon") continue;
+        const tag = String(script.comment || "").trim().toLowerCase();
+        if (tag === VOUCHER_USAGE_COMMENT) {
+          markReportedUse(parseVoucherUsageRecord(script));
+          continue;
+        }
+        if (tag !== "mikhmon") continue;
         const parts = String(script.name || "").split("-|-");
-        const username = sanitizeInput(String(parts[2] || ""));
-        const profileName = sanitizeInput(String(parts[7] || ""));
         const service = String(parts[9] || "hotspot").trim().toLowerCase();
-        const row = statsByProfile.get(profileName);
-        if (!row || !username || service !== "hotspot") continue;
-        if (!VOUCHER_EXPIRY_MODES[row.expiredMode]?.recordsUsage) continue;
-        markUsed(row, username);
+        if (service === "hotspot") markReportedUse({ username: parts[2], profile: parts[7] });
       }
 
       for (const entry of Array.isArray(options.knownUsageEntries) ? options.knownUsageEntries : []) {
-        const row = statsByProfile.get(sanitizeInput(String(entry?.profile || "")));
-        const username = sanitizeInput(String(entry?.username || ""));
-        if (!row || !username || !VOUCHER_EXPIRY_MODES[row.expiredMode]?.recordsUsage) continue;
-        markUsed(row, username);
+        markReportedUse(entry);
       }
 
       const profileStats = Array.from(statsByProfile.values())
@@ -503,7 +509,13 @@ class MikrotikService {
         rememberUsage(entry);
       }
       for (const script of reportScripts || []) {
-        if (String(script.comment || "").trim().toLowerCase() !== "mikhmon") continue;
+        const tag = String(script.comment || "").trim().toLowerCase();
+        if (tag === VOUCHER_USAGE_COMMENT) {
+          const entry = parseVoucherUsageRecord(script, undefined, timeZone);
+          if (entry) rememberUsage(entry);
+          continue;
+        }
+        if (tag !== "mikhmon") continue;
         const parts = String(script.name || "").split("-|-");
         const username = sanitizeInput(String(parts[2] || ""));
         if (!username) continue;

@@ -14,15 +14,17 @@ function registerVoucherRoutes({
   getBackgroundJob,
   activityLog,
 }) {
+  const getKnownUsageEntries = () => (
+    dataManager.getVoucherUsageEntries?.() ?? dataManager.getVoucherRevenueEntries?.() ?? []
+  );
+
   app.get("/api/mikrotik/voucher-profiles", requireApiAuth, handleApi(async () => (
     mikrotikService.getVoucherProfiles()
   )));
 
   app.get("/api/mikrotik/voucher-stats", requireApiAuth, handleApi(async () => (
     mikrotikService.getVoucherProfileStats({
-      knownUsageEntries: typeof dataManager.getVoucherRevenueEntries === "function"
-        ? dataManager.getVoucherRevenueEntries()
-        : [],
+      knownUsageEntries: getKnownUsageEntries(),
     })
   )));
 
@@ -78,9 +80,7 @@ function registerVoucherRoutes({
       const routerBatches = await mikrotikService.getHotspotVoucherBatches({
         limit: typeof dataManager.storeVoucherBatches === "function" ? "all" : limit,
         knownBatches,
-        knownUsageEntries: typeof dataManager.getVoucherRevenueEntries === "function"
-          ? dataManager.getVoucherRevenueEntries()
-          : [],
+        knownUsageEntries: getKnownUsageEntries(),
         timeZone: dataManager.getTimezone(),
       });
       if (typeof dataManager.storeVoucherBatches === "function") {

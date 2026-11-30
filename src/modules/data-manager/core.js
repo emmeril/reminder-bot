@@ -787,6 +787,12 @@ class DataManagerCore {
   }
 
   getVoucherRevenueEntries() {
+    return Array.from(this.voucherRevenueEntries.values())
+      .filter((entry) => entry.usageOnly !== true)
+      .map((entry) => structuredClone(entry));
+  }
+
+  getVoucherUsageEntries() {
     return Array.from(this.voucherRevenueEntries.values()).map((entry) => structuredClone(entry));
   }
 
@@ -819,14 +825,16 @@ class DataManagerCore {
       for (const sourceEntry of validEntries) {
         const id = String(sourceEntry.id);
         const existing = this.voucherRevenueEntries.get(id) || {};
+        const usageOnly = existing.usageOnly === true || sourceEntry.usageOnly === true;
         const entry = {
           ...existing,
           id,
           username: sanitizeInput(String(sourceEntry.username || "")),
           profile: sanitizeInput(String(sourceEntry.profile || "")),
-          amount: Math.max(0, Number(sourceEntry.amount) || 0),
-          costPrice: Math.max(0, Number(sourceEntry.costPrice) || 0),
-          commission: Math.max(0, Number(sourceEntry.commission) || 0),
+          ...(usageOnly ? { usageOnly: true } : {}),
+          amount: usageOnly ? 0 : Math.max(0, Number(sourceEntry.amount) || 0),
+          costPrice: usageOnly ? 0 : Math.max(0, Number(sourceEntry.costPrice) || 0),
+          commission: usageOnly ? 0 : Math.max(0, Number(sourceEntry.commission) || 0),
           usedAt: new Date(sourceEntry.usedAt).toISOString(),
           period: String(sourceEntry.period),
           validity: sanitizeInput(String(sourceEntry.validity || "")),

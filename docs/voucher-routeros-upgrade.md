@@ -6,15 +6,17 @@ Generator profile menggunakan satu script untuk tanggal `mon/dd/yyyy` pada ROS 6
 
 Voucher yang masih berkomentar awal (`vc`, `up`, atau `voucher-`) tetapi sudah memiliki uptime lebih dari satu menit dianggap kehilangan tanggal expired. Monitor menonaktifkan akun dan memutus sesinya untuk pemeriksaan; akun tersebut tidak dihapus berdasarkan dugaan waktu expired. Login juga menolak memberi masa aktif baru pada akun terpakai tanpa tanggal expired. Batas satu menit memberi ruang untuk login pertama yang masih sedang diproses. Stok baru, komentar pelanggan biasa, dan komentar kosong tidak dinonaktifkan oleh pemeriksaan monitor ini.
 
-Monitor membandingkan tanggal dan waktu sampai detik, termasuk pergantian tahun dan tahun kabisat. Pemutusan tetap mengikuti interval monitor profile, sehingga bisa terlambat paling lama sekitar satu interval. Mode hapus/batasi dan pencatatan pemakaian tetap mengikuti pengaturan profile.
+Monitor membandingkan tanggal dan waktu sampai detik, termasuk pergantian tahun dan tahun kabisat. Pemutusan mengikuti interval monitor profile sehingga bisa terlambat sekitar satu interval. Tindakan hapus atau batasi mengikuti pengaturan profile.
 
-Komentar expired voucher aktif dalam kedua format tidak diubah saat profile disimpan ulang atau saat script diperbarui. Login ulang tidak memulai masa berlaku baru. Catatan pemakaian tetap memakai format Mikhmon yang sudah dibaca aplikasi. Jam dan zona waktu router harus benar sebelum monitor dijalankan.
+Komentar expired voucher aktif dalam kedua format tidak diubah saat profile disimpan ulang atau saat script diperbarui. Login ulang tidak memulai masa berlaku baru. Jam dan zona waktu router harus benar sebelum monitor dijalankan.
+
+Mode **Hapus** dan **Batasi** menyimpan bukti login pertama voucher batch untuk statistik dan Arsip. Mode **Hapus dan catat pendapatan** dan **Batasi dan catat pendapatan** memakai catatan Mikhmon untuk tujuan yang sama serta laporan penjualan. Aplikasi menyimpan kedua jenis catatan ke database sebelum membersihkannya dari router. Arsip menampilkan voucher yang terbukti pernah dipakai dan akunnya sudah hilang dari MikroTik.
 
 Scheduler sementara peninggalan generator lama perlu diperiksa terpisah. Gunakan tanggal/jam mulai ditambah interval awal untuk menilai batas pertama; `next-run` dari scheduler berulang terus bergerak dan bukan bukti masa berlaku baru. Hanya hapus voucher setelah identitas akun, profile, interval, dan bukti expired diverifikasi. Scheduler dengan event khusus tidak boleh dibersihkan sebagai scheduler sementara.
 
 ## Memperbarui profile yang sudah terpasang
 
-Perubahan kode aplikasi tidak otomatis mengganti script di MikroTik. Jalankan dari direktori aplikasi:
+Untuk mengaktifkan bukti login pada profile yang sudah terpasang, jalankan versi aplikasi baru sebelum memperbarui script MikroTik. Bukti login dibuat saat voucher batch baru pertama kali dipakai. Voucher lama yang akunnya sudah terhapus tanpa bukti pemakaian tetap berstatus **Tidak ditemukan di MikroTik**. Siapkan pembaruan dari direktori aplikasi:
 
 ```sh
 npm run voucher:scripts:prepare

@@ -8,7 +8,7 @@ const profile = {
   sellingPrice: 3000, costPrice: 2000, commission: 1000, lockUser: false,
 };
 
-function fixture({ date = "nov/22/2026", time = "08:00:00", users, onCommentCheck, commentWriteFailure } = {}) {
+function fixture({ date = "nov/22/2026", time = "08:00:00", users, onCommentCheck, commentWriteFailure, onRecord } = {}) {
   const rows = (users || [{ name: "test-voucher", comment: "vc|batch-abc123|", profile: profile.name }])
     .map((user, index) => ({ ".id": `*U${index}`, "mac-address": "00:00:00:00:00:00", uptime: 0, disabled: false, ...user }));
   const schedulers = [];
@@ -23,7 +23,7 @@ function fixture({ date = "nov/22/2026", time = "08:00:00", users, onCommentChec
     let table;
     if (path === "ip/hotspot/user") table = rows;
     else if (path === "system/scheduler") table = schedulers;
-    else if (path === "system/script" && action === "add") { records.push(args); return; }
+    else if (path === "system/script" && action === "add") { onRecord?.(args); records.push(args); return; }
     else if (path === "ip/hotspot/active") {
       if (action === "find") return [args.user];
       if (action === "remove") { disconnected.push(...positional[0]); return; }
@@ -105,6 +105,41 @@ test("login ulang dan upgrade ROS mempertahankan tanggal expired yang sudah ters
     assert.equal(state.records.length, 0);
     assert.equal(state.writes.some((write) => write.path === "system/scheduler"), false);
   }
+});
+
+test("mode tanpa pendapatan mencatat login pertama voucher batch satu kali", () => {
+  for (const expiredMode of ["rem", "ntf"]) {
+    for (const comment of ["vc|batch-abc123|catatan -|- tambahan", "voucher-batch-abc123 catatan lama"]) {
+      const state = fixture({ users: [{ name: "test-voucher", profile: profile.name, comment }] });
+      const scripts = buildVoucherProfileScripts({ ...profile, expiredMode });
+      state.run(scripts.onLogin);
+      state.run(scripts.onLogin);
+
+      assert.equal(state.rows[0].comment, "nov/23/2026 08:00:00");
+      assert.equal(state.records.length, 1);
+      assert.equal(state.records[0].comment, "reminder-bot-voucher-usage");
+      assert.doesNotMatch(state.records[0].name, /catatan/);
+      const record = parseVoucherUsageRecord(state.records[0], new Map([[profile.name, { sellingPrice: 3000 }]]));
+      assert.equal(record.usageOnly, true);
+      assert.equal(record.batchId, "batch-abc123");
+      assert.equal(record.usedAt, "2026-11-22T01:00:00.000Z");
+    }
+  }
+});
+
+test("voucher dapat mencoba login ulang ketika catatan pemakaian gagal ditulis", () => {
+  let fail = true;
+  const state = fixture({ onRecord() { if (fail) throw new Error("Record write failed"); } });
+  const { onLogin } = buildVoucherProfileScripts({ ...profile, expiredMode: "rem" });
+  state.run(onLogin);
+  assert.equal(state.rows[0].comment, "vc|batch-abc123|");
+  assert.deepEqual(state.disconnected, ["test-voucher"]);
+  assert.equal(state.records.length, 0);
+
+  fail = false;
+  state.run(onLogin);
+  assert.equal(state.rows[0].comment, "nov/23/2026 08:00:00");
+  assert.equal(state.records.length, 1);
 });
 
 test("aktivasi yang berubah saat login tidak ditimpa dan tidak dicatat dua kali", () => {

@@ -107,3 +107,69 @@ test("kegagalan membaca MikroTik tidak mengarsipkan voucher", async () => {
   assert.equal(writes, 0);
   assert.equal(batch.vouchers[0].archived, undefined);
 });
+
+test("bukti login lama disimpan sebelum dibersihkan dan voucher gratis diarsipkan tanpa penjualan", async () => {
+  const { DataManager, MikrotikService } = require("../src/app");
+  const manager = new DataManager({ push() {} });
+  manager.settings.timezone = "Asia/Jakarta";
+  const persisted = new Map();
+  manager.upsertVoucherRevenueEntries = async (entries) => {
+    entries.forEach((entry) => persisted.set(entry.id, structuredClone(entry)));
+  };
+  manager.saveVoucherBatches = async () => {};
+  manager.sequelize = { transaction: async (operation) => operation({}) };
+  manager.voucherBatches.set("batch-aabbcc", { batchId: "batch-aabbcc", profile: "GRATIS", vouchers: [
+    { username: "gratis", used: false },
+    { username: "belum-dipakai", used: false },
+  ] });
+
+  const service = new MikrotikService({ push() {} });
+  const scripts = [
+    { ".id": "*1", name: "nov/03/2026-|-08:00:00-|-gratis-|-GRATIS-|-batch-aabbcc", comment: "reminder-bot-voucher-usage" },
+    {
+      ".id": "*2",
+      name: [
+        "nov/03/2026", "08:00:00", "bayar", "40000", "", "", "1d", "BERBAYAR", "vc|batch-ddeeff|", "hotspot", "25000", "15000",
+      ].join("-|-"),
+      comment: "mikhmon",
+    },
+  ];
+  const profiles = [
+    { name: "GRATIS", "on-login": ':put (",rem,0,1d,0,,Disable,0,")' },
+    { name: "BERBAYAR", "on-login": ':put (",remc,25000,1d,40000,,Disable,15000,")' },
+  ];
+  service.withConnection = async (operation) => operation({ menu: (path) => ({
+    print: async () => ({
+      "/ip/hotspot/user": [], "/ip/hotspot/user/profile": profiles, "/system/script": scripts,
+    })[path].slice(),
+    remove: async (id) => {
+      assert.equal(persisted.size, 2);
+      scripts.splice(scripts.findIndex((script) => script[".id"] === id), 1);
+    },
+  }) });
+
+  const routerBatches = await service.getHotspotVoucherBatches({ knownBatches: manager.getVoucherBatches() });
+  assert.equal(routerBatches[0].vouchers.find((voucher) => voucher.username === "gratis").archived, true);
+  const liveStats = await service.getVoucherProfileStats();
+  assert.equal(liveStats.profiles.find((row) => row.profile === "GRATIS").used, 1);
+
+  const freeProfileScript = profiles[0]["on-login"];
+  profiles[0]["on-login"] = ':put (",remc,1000,1d,2000,,Disable,1000,")';
+  const liveRevenue = await service.getVoucherRevenueReport({ period: "2026-11", timeZone: "Asia/Jakarta" });
+  assert.deepEqual(liveRevenue.entries.map((record) => record.username), ["bayar"]);
+  profiles[0]["on-login"] = freeProfileScript;
+
+  const scheduler = new VoucherRevenueSyncScheduler(service, manager, { push() {} });
+  const result = await scheduler.processSync({ retentionHours: 0, now: new Date("2026-11-06T00:00:00.000Z") });
+  assert.equal(result.cleanup.removed, 2);
+  assert.equal(result.archived, 1);
+  assert.equal(manager.getVoucherBatches("all", { scope: "archived" })[0].vouchers[0].username, "gratis");
+  assert.equal(manager.getVoucherBatches("all", { scope: "active" })[0].vouchers[0].username, "belum-dipakai");
+  assert.deepEqual(manager.getVoucherRevenueEntries().map((record) => record.username), ["bayar"]);
+  assert.equal(manager.getVoucherRevenueReport("2026-11").summary.quantity, 1);
+  assert.equal(manager.getVoucherRevenueReport("2026-11").summary.revenue, 40000);
+
+  const { profiles: stats } = await service.getVoucherProfileStats({ knownUsageEntries: manager.getVoucherUsageEntries() });
+  assert.equal(stats.find((row) => row.profile === "GRATIS").used, 1);
+  assert.equal((await scheduler.processSync()).archived, 0);
+});

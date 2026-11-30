@@ -1,6 +1,6 @@
 // A small evaluator for the RouterOS subset emitted by voucher scripts, not a RouterOS syntax validator.
 function tokenize(source) {
-  const pattern = /\s+|"(?:\\.|[^"\\])*"|\$(?:"[^"]+"|[A-Za-z][A-Za-z0-9]*)|:[A-Za-z-]+|\/[A-Za-z][A-Za-z0-9/-]*|->|!=|<=|>=|[A-Za-z][A-Za-z0-9-]*|\d+(?:s)?|[{}[\]();,.=+*%<>/-]/gy;
+  const pattern = /\s+|"(?:\\.|[^"\\])*"|\$(?:"[^"]+"|[A-Za-z][A-Za-z0-9]*)|:[A-Za-z-]+|\/[A-Za-z][A-Za-z0-9/-]*|->|!=|<=|>=|[A-Za-z][A-Za-z0-9-]*|\d+(?:s)?|[{}[\]();,.=+*%<>~/-]/gy;
   const tokens = [];
   let offset = 0;
   while (offset < source.length) {
@@ -28,7 +28,7 @@ function parse(source) {
     take("}");
     return statements;
   };
-  const precedence = { or: 1, and: 2, "=": 3, "!=": 3, "<": 3, ">": 3, "<=": 3, ">=": 3, ".": 4, "+": 5, "-": 5, "*": 6, "/": 6, "%": 6, "->": 7 };
+  const precedence = { or: 1, and: 2, "=": 3, "!=": 3, "<": 3, ">": 3, "<=": 3, ">=": 3, "~": 3, ".": 4, "+": 5, "-": 5, "*": 6, "/": 6, "%": 6, "->": 7 };
   const expression = (minimum = 0) => {
     const token = take();
     let node;
@@ -41,7 +41,7 @@ function parse(source) {
       node = command();
       take("]");
     } else if (token?.startsWith('"')) {
-      node = { kind: "string", value: JSON.parse(token) };
+      node = { kind: "string", value: JSON.parse(token.replaceAll("\\$", "$$")) };
     } else if (token?.startsWith("$")) {
       node = { kind: "variable", name: token.slice(1).replaceAll('"', "") };
     } else if (/^\d+$/.test(token)) {
@@ -164,6 +164,7 @@ function runRouterScript(source, { variables = {}, router, onDelay = () => {}, l
       return {
         "=": () => left === right, "!=": () => left !== right, "<": () => left < right,
         ">": () => left > right, "<=": () => left <= right, ">=": () => left >= right,
+        "~": () => new RegExp(right).test(left),
         "+": () => left + right, "-": () => left - right, "*": () => left * right, "/": () => Math.trunc(left / right),
         "%": () => left % right, ".": () => toString(left) + toString(right), "->": () => left?.[right],
       }[node.operator]();
