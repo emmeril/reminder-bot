@@ -939,12 +939,19 @@ function createDashboardSelectors() {
           return this.contacts
             .flatMap((contact) => {
               const entries = [];
+              const purchases = contact.activePeriodPurchases || [];
               for (const [period, payment] of Object.entries(contact.paymentMonths || {})) {
                 if (!payment || payment.billingPaused) continue;
                 const paymentDate = payment.lastPaymentDate || payment.paidDate || null;
                 if (!this.isDateWithinRevenueRange(paymentDate)) continue;
-                const monthlyAmount = Math.max(0, Math.floor(Number(contact.monthlyPaymentAmount) || 0));
                 const status = String(payment.status || "UNPAID").toUpperCase();
+                if (status === "PAID" && payment.paymentType === "ACTIVE-PERIOD") {
+                  const paymentTimestamp = this.getSortTimestamp(paymentDate);
+                  const hasPurchase = purchases.some((purchase) => Math.floor(Number(purchase.amount)) > 0
+                    && this.getSortTimestamp(purchase.purchasedAt) === paymentTimestamp);
+                  if (hasPurchase) continue;
+                }
+                const monthlyAmount = Math.max(0, Math.floor(Number(contact.monthlyPaymentAmount) || 0));
                 const recordedAmount = Math.max(0, Math.floor(Number(payment.paidAmount) || 0));
                 const amount = status === "PAID"
                   ? recordedAmount || monthlyAmount
@@ -965,7 +972,7 @@ function createDashboardSelectors() {
                 }
               }
 
-              for (const purchase of contact.activePeriodPurchases || []) {
+              for (const purchase of purchases) {
                 if (!this.isDateWithinRevenueRange(purchase.purchasedAt)) continue;
                 const parts = this.getZonedParts(purchase.purchasedAt);
                 if (!parts) continue;

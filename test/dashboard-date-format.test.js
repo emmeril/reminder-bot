@@ -881,6 +881,36 @@ test("laporan pendapatan memasukkan pembelian masa aktif pada bulan transaksi", 
   assert.equal(app.revenueTotal, 100000);
 });
 
+test("laporan pendapatan menghitung satu kali salinan bulanan dari pembelian masa aktif", () => {
+  const app = createDashboardApp();
+  app.revenueDateFrom = "2026-10-01";
+  app.revenueDateTo = "2026-12-01";
+  const purchasedAt = "2026-12-01T07:21:41.567Z";
+  app.contacts = [{
+    id: "prepaid-revenue",
+    name: "Pelanggan Prabayar",
+    monthlyPaymentAmount: 150000,
+    paymentMonths: {
+      "2026-10": { status: "PAID", paymentType: "ACTIVE-PERIOD", paidDate: "2026-10-01T07:00:00.000Z", paidAmount: 25000 },
+      "2026-11": { status: "PAID", paymentType: "CURRENT-ONLY", paidDate: purchasedAt, paidAmount: 50000 },
+      "2026-12": { status: "PAID", paymentType: "ACTIVE-PERIOD", paidDate: "2026-12-01T14:21:41.567+07:00", paidAmount: 150000 },
+    },
+    activePeriodPurchases: [
+      { id: "first", purchasedAt, amount: 120000, activeUntil: "2027-01-04T03:24:32.854Z" },
+      { id: "second", purchasedAt: "2026-12-01T08:00:00.000Z", amount: 100000 },
+    ],
+  }];
+
+  assert.deepEqual(Array.from(app.revenueEntries, (entry) => entry.id).sort(), [
+    "active-period-prepaid-revenue-first",
+    "active-period-prepaid-revenue-second",
+    "billing-prepaid-revenue-2026-10",
+    "billing-prepaid-revenue-2026-11",
+  ]);
+  assert.equal(app.revenueTotal, 295000);
+  assert.equal(app.revenuePaidCount, 4);
+});
+
 test("ekspor laporan pendapatan membuat CSV aman dari formula spreadsheet", async () => {
   let downloaded = false;
   let removed = false;

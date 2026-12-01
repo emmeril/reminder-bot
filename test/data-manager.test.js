@@ -891,6 +891,43 @@ test("sekali berlangganan hanya menghitung periode mulai dan tidak membuat hutan
   assert.equal(debtInfo.debtPeriods[0].key, "2026-07");
 });
 
+test("pemuatan kontak tidak menyalin pembelian masa aktif yang sudah tercatat ke pembayaran bulanan", () => {
+  const contact = {
+    id: "prepaid-monthly-copy",
+    subscriptionType: SUBSCRIPTION_TYPES.RECURRING,
+    billingCycle: BILLING_CYCLES.PREPAID,
+    monthlyPaymentAmount: 100000,
+    paymentStatus: PAYMENT_STATUS.PAID,
+    paymentType: PAYMENT_TYPES.ACTIVE_PERIOD,
+    paymentDate: "2026-12-01T14:21:41.567+07:00",
+    paymentMonths: {},
+    activePeriodPurchases: [{
+      id: "prepaid-first-purchase",
+      amount: 100000,
+      purchasedAt: "2026-12-01T07:21:41.567Z",
+      activeFrom: "2026-12-04T03:24:32.854Z",
+      activeUntil: "2027-01-04T03:24:32.854Z",
+    }],
+  };
+  const manager = createManager(contact);
+  manager.settings.timezone = "Asia/Jakarta";
+
+  manager.normalizeLoadedContacts();
+
+  assert.equal(contact.activePeriodPurchases.length, 1);
+  assert.deepEqual(contact.paymentMonths, {});
+
+  contact.paymentDate = "2027-01-01T07:00:00.000Z";
+  manager.normalizeLoadedContacts();
+
+  assert.deepEqual(contact.paymentMonths["2027-01"], {
+    status: PAYMENT_STATUS.PAID,
+    paymentType: PAYMENT_TYPES.ACTIVE_PERIOD,
+    paidDate: "2027-01-01T07:00:00.000Z",
+    paidAmount: 100000,
+  });
+});
+
 test("data sekali berlangganan lama otomatis menjadi prabayar tanpa menghidupkan paket kedaluwarsa", async () => {
   const manager = new DataManager({ push() {} });
   manager.sequelize = { transaction: async (operation) => operation({}) };

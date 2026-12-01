@@ -1261,10 +1261,13 @@ class DataManagerCore {
         const paidDate = new Date(contact.paymentDate);
         if (!Number.isNaN(paidDate.getTime())) {
           const key = getBillingPeriodKey(paidDate, this.getTimezone());
-          if (!contact.paymentMonths[key]) {
+          const paymentDate = paidDate.toISOString();
+          const hasActivePeriodPurchase = contact.paymentType === PAYMENT_TYPES.ACTIVE_PERIOD
+            && contact.activePeriodPurchases.some((purchase) => purchase.purchasedAt === paymentDate);
+          if (!contact.paymentMonths[key] && !hasActivePeriodPurchase) {
             contact.paymentMonths[key] = {
               status: PAYMENT_STATUS.PAID,
-              paidDate: paidDate.toISOString(),
+              paidDate: paymentDate,
               paymentType: contact.paymentType,
               paidAmount: Math.max(0, Math.floor(Number(contact.monthlyPaymentAmount) || 0)),
             };
