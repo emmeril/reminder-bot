@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const { afterEach, beforeEach, test } = require("node:test");
 
+const BaileysConnection = require("../src/baileys-connection");
 const BaileysManager = require("../src/baileys-manager");
 const { CONFIG } = require("../src/config");
 const { DEFAULTS: AUTO_SAFETY_DEFAULTS } = require("../src/whatsapp/auto-safety-guard");
@@ -347,6 +348,7 @@ test("socket memakai sync bawaan Baileys dan menyediakan message retry store", a
   connection.authStore = {};
   connection.authState = { creds: { registered: true }, keys: {} };
   connection.baileys = {
+    fetchLatestWaWebVersion: async () => ({ isLatest: false }),
     default: (config) => {
       socketConfig = config;
       return { ev: { on() {} } };
@@ -367,6 +369,75 @@ test("socket memakai sync bawaan Baileys dan menyediakan message retry store", a
   assert.equal(Object.hasOwn(socketConfig, "printQRInTerminal"), false);
   assert.equal(typeof socketConfig.getMessage, "function");
   assert.equal(socketConfig.msgRetryCounterCache, connection.msgRetryCounterCache);
+});
+
+function mockVersionedConnection(t, fetchLatestWaWebVersion) {
+  const connection = new BaileysConnection();
+  const makeSocket = t.mock.fn(() => ({ ev: { on() {} } }));
+  connection.authStore = { async close() {} };
+  connection.authState = { creds: { registered: true }, keys: {} };
+  connection.baileys = { default: makeSocket, fetchLatestWaWebVersion };
+  return { connection, makeSocket };
+}
+
+test("memakai versi WhatsApp Web terbaru dan memperbaruinya setelah ditolak dengan kode 405", async (t) => {
+  const firstVersion = [2, 3000, 1056658690];
+  const nextVersion = [2, 3000, 1056658691];
+  const fetchVersion = t.mock.fn(async ({ signal }) => {
+    assert.ok(signal instanceof AbortSignal);
+    return { isLatest: true, version: firstVersion };
+  });
+  fetchVersion.mock.mockImplementationOnce(async () => ({ isLatest: true, version: nextVersion }), 1);
+  const { connection, makeSocket } = mockVersionedConnection(t, fetchVersion);
+  t.mock.method(connection, "scheduleReconnect", () => {});
+
+  await connection.initialize();
+  assert.deepEqual(makeSocket.mock.calls[0].arguments[0].version, firstVersion);
+
+  const disconnect = async (statusCode) => connection.handleConnectionUpdate({
+    connection: "close",
+    lastDisconnect: { error: { output: { statusCode } } },
+  }, connection.socket, connection.connectionGeneration);
+
+  await disconnect(408);
+  await connection.initialize();
+  assert.deepEqual(makeSocket.mock.calls[1].arguments[0].version, firstVersion);
+  assert.equal(fetchVersion.mock.callCount(), 1);
+
+  await disconnect(405);
+  await connection.initialize();
+  assert.deepEqual(makeSocket.mock.calls[2].arguments[0].version, nextVersion);
+  assert.equal(fetchVersion.mock.callCount(), 2);
+});
+
+test("memakai versi bawaan jika versi WhatsApp Web tidak dapat diambil saat startup", async (t) => {
+  const fetchVersion = t.mock.fn(async () => ({ isLatest: false }));
+  const { connection, makeSocket } = mockVersionedConnection(t, fetchVersion);
+
+  await connection.initialize();
+
+  assert.equal(fetchVersion.mock.callCount(), 1);
+  assert.equal(Object.hasOwn(makeSocket.mock.calls[0].arguments[0], "version"), false);
+});
+
+test("shutdown mencegah socket baru saat pengambilan versi masih berlangsung", async (t) => {
+  let resolveVersion;
+  const pendingVersion = new Promise((resolve) => { resolveVersion = resolve; });
+  let markStarted;
+  const fetchStarted = new Promise((resolve) => { markStarted = resolve; });
+  const { connection, makeSocket } = mockVersionedConnection(t, () => {
+    markStarted();
+    return pendingVersion;
+  });
+
+  const initialization = connection.initialize();
+  await Promise.race([fetchStarted, initialization]);
+  const shutdown = connection.shutdown();
+  resolveVersion({ isLatest: true, version: [2, 3000, 1056658690] });
+  await Promise.all([initialization, shutdown]);
+
+  assert.equal(makeSocket.mock.callCount(), 0);
+  assert.equal(connection.socket, null);
 });
 
 test("menolak nomor yang tidak terdaftar di WhatsApp tanpa retry", async () => {

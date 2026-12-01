@@ -3,6 +3,8 @@ const BaileysAuthStore = require("./baileys-auth-store");
 const AutoSafetyGuard = require("./whatsapp/auto-safety-guard");
 const { isValidPhoneNumber, normalizePhoneNumber } = require("./utils");
 
+const WA_WEB_VERSION_TIMEOUT_MS = 5_000;
+const WA_CONNECTION_FAILURE_CODE = 405;
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 class BoundedCache {
@@ -55,6 +57,8 @@ class BaileysConnection {
   }
 
   baileys = null;
+
+  waWebVersion = null;
 
   authStore = null;
 
@@ -190,6 +194,14 @@ class BaileysConnection {
       this.configureAuthState(auth, baileys);
     }
 
+    if (!this.waWebVersion || this.connectionCache.lastDisconnectCode === WA_CONNECTION_FAILURE_CODE) {
+      const { isLatest, version } = await baileys.fetchLatestWaWebVersion({
+        signal: AbortSignal.timeout(WA_WEB_VERSION_TIMEOUT_MS),
+      });
+      if (isLatest) this.waWebVersion = version;
+    }
+    if (this.shuttingDown) return this.connectionCache;
+
     const makeWASocket = baileys.default || baileys.makeWASocket;
     const browser = baileys.Browsers?.ubuntu
       ? baileys.Browsers.ubuntu(`${this.browserName} (${this.id})`)
@@ -202,6 +214,7 @@ class BaileysConnection {
     });
 
     const socket = makeWASocket({
+      ...(this.waWebVersion ? { version: this.waWebVersion } : {}),
       auth: this.authState,
       browser,
       logger: silentLogger,
@@ -930,6 +943,7 @@ class BaileysConnection {
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
     this.connectionGeneration += 1;
+    if (this.initialization) await this.initialization.catch(() => {});
     for (const waiter of this.messageAckWaiters.values()) {
       clearTimeout(waiter.timer);
       waiter.resolve(null);
