@@ -69,6 +69,11 @@ function outboxDeadline(hours) {
   return Date.now() + value * 60 * 60 * 1000;
 }
 
+async function publicAssetVersion(filename) {
+  const contents = await fs.readFile(path.join(CONFIG.PUBLIC_PATH, filename));
+  return crypto.createHash("sha256").update(contents).digest("hex").slice(0, 12);
+}
+
 class WebServer {
   constructor(notificationBot, dataManager, templateManager, activityLog, reminderScheduler, authManager, mikrotikService, hotspotReactivationScheduler, midtransService = null, voucherRevenueSyncScheduler = null) {
     this.app = express();
@@ -2144,10 +2149,12 @@ class WebServer {
       const options = { filter, page, timeZone: this.dataManager.getTimezone() };
       res.setHeader("Cache-Control", "no-store");
       try {
-        const [outbox, transport] = await Promise.all([
-          this.notificationBot.getOutbox?.(filter, page), this.notificationBot.getTransportStatus(),
+        const [outbox, transport, stylesVersion] = await Promise.all([
+          this.notificationBot.getOutbox?.(filter, page),
+          this.notificationBot.getTransportStatus(),
+          publicAssetVersion("whatsapp-outbox.css"),
         ]);
-        return res.send(renderWhatsAppOutbox({ ...options, ...outbox, transportReady: transport.canSend === true }));
+        return res.send(renderWhatsAppOutbox({ ...options, ...outbox, stylesVersion, transportReady: transport.canSend === true }));
       } catch {
         return res.status(503).send(renderWhatsAppOutbox({ ...options, loadError: true }));
       }
@@ -2690,12 +2697,10 @@ class WebServer {
   async renderDashboard() {
     const title = escapeHtml(this.dataManager.getSettings().dashboardTitle);
     const templatePath = path.join(CONFIG.PUBLIC_PATH, "index.html");
-    const stylesPath = path.join(CONFIG.PUBLIC_PATH, "styles.css");
-    const [html, styles] = await Promise.all([
+    const [html, stylesVersion] = await Promise.all([
       fs.readFile(templatePath, "utf-8"),
-      fs.readFile(stylesPath),
+      publicAssetVersion("styles.css"),
     ]);
-    const stylesVersion = crypto.createHash("sha256").update(styles).digest("hex").slice(0, 12);
 
     return html
       .replace(/__DASHBOARD_TITLE__/g, title)

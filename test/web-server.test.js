@@ -100,6 +100,36 @@ test("halaman login memakai aset lokal dan mengirim CSP", async () => {
   assert.match(html, /\/vendor\/alpine\.min\.js/);
 });
 
+test("versi CSS kotak keluar berubah ketika isi stylesheet berubah", async (t) => {
+  const originalPublicPath = CONFIG.PUBLIC_PATH;
+  const publicPath = await fs.mkdtemp(path.join(os.tmpdir(), "reminder-outbox-styles-"));
+  CONFIG.PUBLIC_PATH = publicPath;
+  t.after(async () => {
+    CONFIG.PUBLIC_PATH = originalPublicPath;
+    await fs.rm(publicPath, { recursive: true, force: true });
+  });
+  const baseUrl = await startServer();
+  const cookie = await login(baseUrl);
+  const versions = [];
+
+  for (const css of ["body { color: black; }", "body { color: green; }"]) {
+    await fs.writeFile(path.join(publicPath, "whatsapp-outbox.css"), css);
+    const page = await fetch(`${baseUrl}/transport/outbox`, { headers: { cookie } });
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.get("cache-control"), "no-store");
+    const version = crypto.createHash("sha256").update(css).digest("hex").slice(0, 12);
+    const stylesheet = `/public/whatsapp-outbox.css?v=${version}`;
+    assert.ok((await page.text()).includes(`href="${stylesheet}"`));
+
+    const response = await fetch(`${baseUrl}${stylesheet}`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("cache-control"), /immutable/);
+    assert.equal(await response.text(), css);
+    versions.push(version);
+  }
+  assert.notEqual(...versions);
+});
+
 test("halaman login membedakan akses administrator dan pelanggan", async () => {
   const baseUrl = await startServer({
     getSettings: () => ({ dashboardTitle: "Dashboard Test", companyName: "ISP Test" }),

@@ -91,12 +91,24 @@ function renderMessage(item, timeZone) {
 
 function renderFilters(counts, filter) {
   const total = Object.keys(STATUSES).reduce((sum, status) => sum + (Number(counts[status]) || 0), 0);
+  const entries = Object.entries(FILTERS).map(([value, label]) => ({
+    value, label, count: numberLabel(value === "all" ? total : counts[value]),
+  }));
   return `<nav class="outbox-filters" aria-label="Filter status pesan">
-    ${Object.entries(FILTERS).map(([value, label]) => `
+    ${entries.map(({ value, label, count }) => `
       <a class="outbox-filter" href="${pageLink(value)}"${filter === value ? ' aria-current="page"' : ""}>
-        ${label} <span>${numberLabel(value === "all" ? total : counts[value])}</span>
+        ${label} <span>${count}</span>
       </a>`).join("")}
-  </nav>`;
+  </nav>
+  <form class="outbox-mobile-filter" action="${OUTBOX_PATH}" method="get">
+    <label for="outbox-status-filter">Filter status</label>
+    <div>
+      <select id="outbox-status-filter" name="filter">
+        ${entries.map(({ value, label, count }) => `<option value="${value}"${filter === value ? " selected" : ""}>${label} (${count})</option>`).join("")}
+      </select>
+      <button class="outbox-button" type="submit">Tampilkan</button>
+    </div>
+  </form>`;
 }
 
 function renderPagination(filter, page, hasNext) {
@@ -110,12 +122,13 @@ function renderPagination(filter, page, hasNext) {
 
 function renderWhatsAppOutbox({
   items = [], counts = {}, filter = "all", page = 1, hasNext = false,
-  timeZone = "Asia/Jakarta", transportReady = false, loadError = false,
+  timeZone = "Asia/Jakarta", transportReady = false, loadError = false, stylesVersion = "",
 } = {}) {
   const currentFilter = normalizeFilter(filter);
   const currentPage = Number.isSafeInteger(Number(page)) ? Math.max(1, Number(page)) : 1;
   const refreshLink = pageLink(currentFilter, currentPage);
   const transportStatus = transportReady ? "WhatsApp siap mengirim" : "WhatsApp belum siap mengirim";
+  const stylesheet = `/public/whatsapp-outbox.css${stylesVersion ? `?v=${encodeURIComponent(stylesVersion)}` : ""}`;
   let content;
   if (loadError) {
     content = `<div class="outbox-state outbox-state-error" role="alert">
@@ -138,7 +151,7 @@ function renderWhatsAppOutbox({
       </div>`;
     }
   } else {
-    content = `<ul class="outbox-message-list" role="list" aria-label="Daftar pesan WhatsApp">
+    content = `<ul class="outbox-message-list" role="list" aria-label="Daftar pesan WhatsApp" tabindex="0">
       ${items.map((item) => renderMessage(item, timeZone)).join("")}
     </ul>`;
   }
@@ -149,7 +162,7 @@ function renderWhatsAppOutbox({
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Kotak keluar WhatsApp</title>
-    <link rel="stylesheet" href="/public/whatsapp-outbox.css">
+    <link rel="stylesheet" href="${stylesheet}">
   </head>
   <body>
     <a class="outbox-skip" href="#kotak-keluar">Langsung ke kotak keluar</a>
