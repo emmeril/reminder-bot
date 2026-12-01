@@ -582,6 +582,10 @@ function createDashboardActions() {
               const remainingText = this.formatRupiah(result.remainingDebtAmount);
               if (result.notificationSent) {
                 this.notify(`Pembayaran ${paidText} dicatat. Sisa tunggakan ${remainingText}. Notifikasi terkirim (${result.transactionId}).`);
+              } else if (result.notificationDeliveryStatus === "queued") {
+                this.notify(`Pembayaran ${paidText} dicatat. Notifikasi masuk kotak keluar.`);
+              } else if (result.notificationDeliveryStatus === "review") {
+                this.notify(`Pembayaran ${paidText} dicatat. Status notifikasi perlu diperiksa.`);
               } else if (result.notificationError) {
                 this.notify(`Pembayaran ${paidText} dicatat dengan sisa ${remainingText}, tapi notifikasi gagal: ${result.notificationError}`);
               } else {
@@ -590,6 +594,10 @@ function createDashboardActions() {
             } else if (status === "PAID") {
               if (result.notificationSent) {
                 this.notify(`Status pembayaran diperbarui. Bukti pembayaran terkirim (${result.transactionId}).`);
+              } else if (result.notificationDeliveryStatus === "queued") {
+                this.notify("Pembayaran tercatat. Bukti pembayaran masuk kotak keluar.");
+              } else if (result.notificationDeliveryStatus === "review") {
+                this.notify("Pembayaran tercatat. Status bukti pembayaran perlu diperiksa.");
               } else if (result.notificationError) {
                 this.notify(`Status pembayaran diperbarui, tapi notifikasi gagal: ${result.notificationError}`);
               } else {
@@ -609,7 +617,9 @@ function createDashboardActions() {
               method: "POST",
               body: JSON.stringify({}),
             });
-            this.notify(`Pengingat tagihan terkirim ke ${result.phoneNumber}.`);
+            this.notify(result.deliveryStatus === "queued" ? "Pengingat tagihan masuk kotak keluar."
+              : result.deliveryStatus === "review" ? "Status pengingat perlu diperiksa di kotak keluar."
+                : `Pengingat tagihan diproses untuk ${result.phoneNumber}.`);
             await this.loadLogs({ silent: true });
           });
         },
@@ -661,7 +671,9 @@ function createDashboardActions() {
             const labels = result.accounts.map((account) => account === "portal" ? "portal" : "hotspot").join(" dan ");
             modal.loading = false;
             this.closeAccountDeliveryModal();
-            this.notify(`Akun ${labels} terkirim ke ${result.phoneNumber}.`);
+            this.notify(result.deliveryStatus === "queued" ? `Pesan akun ${labels} masuk kotak keluar.`
+              : result.deliveryStatus === "review" ? "Status pesan akun perlu diperiksa di kotak keluar."
+                : `Pesan akun ${labels} diproses untuk ${result.phoneNumber}.`);
             await this.loadLogs({ silent: true });
           } catch (error) {
             this.setFormError("accountDelivery", error);
@@ -1046,12 +1058,18 @@ function createDashboardActions() {
           this.clearFormError("manual");
           try {
             await this.withProcessing("Mengirim notifikasi...", async () => {
-              await this.api("/api/notifications/test", {
+              const result = await this.api("/api/notifications/test", {
                 method: "POST",
                 body: JSON.stringify(this.forms.manual),
               });
-              this.forms.manual = { contactId: "", phoneNumber: "", templateName: "", message: "" };
-              this.notify("Notifikasi diterima WhatsApp; status pengiriman sedang dipantau.");
+              this.forms.manual = { contactId: "", phoneNumber: "", templateName: "", message: "", expiresInHours: "24" };
+              const message = {
+                queued: "Pesan disimpan di kotak keluar.",
+                review: "Status pesan perlu diperiksa di kotak keluar.",
+                delivered: "Pesan sudah sampai ke perangkat penerima.",
+                read: "Pesan sudah dibaca.",
+              }[result.deliveryStatus] || "Pesan diterima WhatsApp.";
+              this.notify(message);
               await this.loadLogs();
             });
           } catch (error) {
@@ -1071,9 +1089,14 @@ function createDashboardActions() {
               });
               const response = await this.waitForOperationJob(job);
               const successCount = response.filter((item) => ["accepted", "sent", "delivered", "read"].includes(item.status)).length;
+              const queuedCount = response.filter((item) => item.status === "queued").length;
+              const reviewCount = response.filter((item) => item.status === "review").length;
               const failedCount = response.filter(r => r.status === "failed").length;
-              this.forms.broadcast = { title: "", templateName: "", message: "" };
-              this.notify(`Broadcast terkirim: ${successCount} berhasil, ${failedCount} gagal.`);
+              this.forms.broadcast = { title: "", templateName: "", message: "", expiresInHours: "24" };
+              const summary = [[queuedCount, "dalam antrean"], [successCount, "diproses WhatsApp"],
+                [reviewCount, "perlu diperiksa"], [failedCount, "gagal"]]
+                .filter(([count]) => count > 0).map(([count, label]) => `${count} ${label}`).join(", ");
+              this.notify(summary ? `Broadcast selesai diproses. ${summary}.` : "Tidak ada tujuan broadcast.");
               await this.loadLogs();
             });
           } catch (error) {

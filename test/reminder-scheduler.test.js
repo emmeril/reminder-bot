@@ -847,7 +847,13 @@ test("WA reminder yang gagal tetap diarsipkan tanpa membuat tagihan otomatis ber
   assert.equal(sendCount, 1);
   assert.deepEqual(sendOptions, [{
     maxAttempts: 1,
-    context: { type: "reminder", reminderId: reminder.id },
+    dedupeKey: `${reminder.id}:${reminder.reminderDateTime}:undefined`,
+    context: {
+      type: "reminder", reminderId: reminder.id, contactId: reminder.contactId,
+      reminderDateTime: reminder.reminderDateTime, activePeriodUntil: undefined,
+      gracePeriodEndsAt: undefined, reminderKind: undefined, deliveryScheduleType: undefined,
+      totalAmount: 0,
+    },
   }]);
   assert.equal(archived.length, 1);
   assert.equal(archived[0].deliveryStatus, "FAILED");

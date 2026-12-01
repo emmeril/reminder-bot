@@ -12,6 +12,7 @@ const {
   SUBSCRIPTION_TYPES,
 } = require("../../config");
 const AsyncLock = require("../../async-lock");
+const WhatsAppOutbox = require("../../whatsapp/outbox");
 const {
   generatePortalPassword,
   hashPortalPassword,
@@ -149,6 +150,7 @@ class DataManagerCore {
     });
     this.models.Reminder = jsonPayloadModel("Reminder", "reminders", "id");
     this.models.SentReminder = jsonPayloadModel("SentReminder", "sent_reminders", "id");
+    this.models.WhatsAppOutbox = WhatsAppOutbox.defineModel(this.sequelize);
     this.models.ApDownIncident = this.sequelize.define("ApDownIncident", {
       host: { type: DataTypes.STRING, primaryKey: true },
       incidentId: { type: DataTypes.UUID, allowNull: false },
@@ -310,10 +312,12 @@ class DataManagerCore {
   }
 
   async setActivePeriodNotificationStatus(requestId, status) {
-    if (!["SENT", "FAILED"].includes(status)) throw new Error("Status notifikasi tidak valid.");
+    if (!["SENT", "FAILED", "QUEUED", "REVIEW"].includes(status)) throw new Error("Status notifikasi tidak valid.");
     await this.models.ActivePeriodPurchaseRequest.update({
       notificationStatus: status,
-    }, { where: { requestId, status: "COMPLETED", notificationStatus: "SENDING" } });
+    }, { where: {
+      requestId, status: "COMPLETED", notificationStatus: status === "QUEUED" ? "SENDING" : { [Op.in]: ["SENDING", "QUEUED"] },
+    } });
   }
 
   async close() {

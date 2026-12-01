@@ -19,6 +19,8 @@ const {
 } = require("../../midtrans-service");
 const TelegramManager = require("../../telegram-manager");
 const { sendManualBackups } = require("./manual-backup");
+const { renderWhatsAppOutbox } = require("./whatsapp-outbox-page");
+const { getHotspotFingerprint } = require("../../whatsapp/outbox-policy");
 const {
   HOTSPOT_ACCESS_MODES,
   HOTSPOT_PROVISIONING_OPERATION,
@@ -57,6 +59,15 @@ const {
   sanitizeMultilineText,
   serializeCookie,
 } = require("../../utils");
+
+function outboxDeadline(hours) {
+  if (hours === undefined || hours === "") return undefined;
+  const value = Number(hours);
+  if (!Number.isInteger(value) || value < 1 || value > 168) {
+    throw new Error("Batas kirim WhatsApp harus antara 1 dan 168 jam.");
+  }
+  return Date.now() + value * 60 * 60 * 1000;
+}
 
 class WebServer {
   constructor(notificationBot, dataManager, templateManager, activityLog, reminderScheduler, authManager, mikrotikService, hotspotReactivationScheduler, midtransService = null, voucherRevenueSyncScheduler = null) {
@@ -527,10 +538,13 @@ class WebServer {
         : parseBoolean(current.hotspotSendCredentials, false);
       if (sendCredentials) {
         try {
-          if (this.notificationBot.getStatus()?.whatsappProviderEnabled) {
+          if (this.notificationBot.outbox || this.notificationBot.getStatus()?.whatsappProviderEnabled) {
             const message = `Yth. Bapak/Ibu *${registered.name}*,\n\nAkun hotspot Anda sudah berhasil dibuat.\n\nDetail Akun Hotspot:\n*Username:* ${registered.username}\n*Password:* ${registered.password}\n*Profile:* ${registered.profile}\n\nSilakan simpan data ini. Terimakasih.`;
-            await this.notificationBot.sendMessage(registered.phoneNumber, message);
-            notification = { sent: true };
+            const result = await this.notificationBot.sendMessage(registered.phoneNumber, message, {
+              context: { type: "hotspot-credentials", contactId: current.id, hotspotFingerprint: getHotspotFingerprint(registered) },
+            });
+            notification = result?.deliveryStatus === "queued" ? { sent: false, queued: true }
+              : result?.deliveryStatus === "review" ? { sent: false, review: true } : { sent: true };
           } else {
             notification = { sent: false, error: "Transport notifikasi belum online." };
           }
@@ -871,7 +885,7 @@ class WebServer {
         try {
           if (!contact || !purchase) throw new Error("Data pembelian tidak ditemukan.");
           const hydrated = this.dataManager.hydrateContact(contact);
-          await this.notificationBot.sendPaymentNotification(
+          const delivery = await this.notificationBot.sendPaymentNotification(
             hydrated,
             purchase.id,
             PAYMENT_TYPES.ACTIVE_PERIOD,
@@ -880,9 +894,11 @@ class WebServer {
               paymentDate: purchase.purchasedAt,
               activeUntil: purchase.activeUntil,
               remainingDebtAmount: Math.max(0, Number(hydrated.debtAmount) || 0),
+              purchaseNotification: true,
             }
           );
-          await this.dataManager.setActivePeriodNotificationStatus(task.requestId, "SENT");
+          const state = { queued: "QUEUED", review: "REVIEW" }[delivery?.deliveryStatus] || "SENT";
+          await this.dataManager.setActivePeriodNotificationStatus(task.requestId, state);
         } catch (error) {
           this.activityLog.push("error", "payment", "Notifikasi pembelian paket gagal dikirim", {
             contactId: task.contactId,
@@ -1451,6 +1467,7 @@ class WebServer {
           {
             paymentAmount: Math.max(0, Number(result.transaction?.amount || localTransaction.amount) || 0),
             paymentDate: result.transaction?.paidAt || new Date().toISOString(),
+            gateway: true,
             remainingDebtAmount: Math.max(0, Number(notificationContact?.debtAmount) || 0),
             activeUntil: notificationContact?.serviceActiveUntil
               || notificationContact?.hotspotReactivationAt
@@ -2095,7 +2112,7 @@ class WebServer {
     });
     this.app.post("/transport/enable-sending", requireTransportFormAuth, async (req, res) => {
       try {
-        this.notificationBot.enableOutbound();
+        await this.notificationBot.enableOutbound();
         this.activityLog.push("info", "notification", "Pengiriman WhatsApp diaktifkan manual dari halaman transport");
         return res.redirect("/transport?sendingEnabled=1");
       } catch (error) {
@@ -2103,10 +2120,14 @@ class WebServer {
         return res.redirect(`/transport?error=${encodeURIComponent(error.message)}`);
       }
     });
-    this.app.post("/transport/disable-sending", requireTransportFormAuth, (req, res) => {
-      this.notificationBot.disableOutbound();
-      this.activityLog.push("info", "notification", "Pengiriman WhatsApp dijeda manual dari halaman transport");
-      return res.redirect("/transport?sendingDisabled=1");
+    this.app.post("/transport/disable-sending", requireTransportFormAuth, async (_req, res) => {
+      try {
+        await this.notificationBot.disableOutbound();
+        this.activityLog.push("info", "notification", "Pengiriman WhatsApp dijeda manual dari halaman transport");
+        return res.redirect("/transport?sendingDisabled=1");
+      } catch (error) {
+        return res.redirect(`/transport?error=${encodeURIComponent(error.message)}`);
+      }
     });
     this.app.post("/transport/reconnect", requireTransportFormAuth, async (_req, res) => {
       try {
@@ -2114,6 +2135,21 @@ class WebServer {
         return res.redirect("/transport");
       } catch (error) {
         return res.redirect(`/transport?error=${encodeURIComponent(error.message)}`);
+      }
+    });
+    this.app.get("/transport/outbox", requirePageAuth, async (req, res) => {
+      const filter = ["queued", "review", "failed", "expired"].includes(req.query.filter) ? req.query.filter : "all";
+      const requestedPage = Number(req.query.page);
+      const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 10000 ? requestedPage : 1;
+      const options = { filter, page, timeZone: this.dataManager.getTimezone() };
+      res.setHeader("Cache-Control", "no-store");
+      try {
+        const [outbox, transport] = await Promise.all([
+          this.notificationBot.getOutbox?.(filter, page), this.notificationBot.getTransportStatus(),
+        ]);
+        return res.send(renderWhatsAppOutbox({ ...options, ...outbox, transportReady: transport.canSend === true }));
+      } catch {
+        return res.status(503).send(renderWhatsAppOutbox({ ...options, loadError: true }));
       }
     });
     this.app.get("/transport", requirePageAuth, async (req, res) => {
@@ -2191,7 +2227,7 @@ class WebServer {
             <main id="transport-content" class="transport-page" tabindex="-1">
               <header class="topbar">
                 <a class="brand" href="/dashboard"><span class="brand-mark${this.dataManager.getAppBrandIconMeta?.()?.hasIcon ? " has-custom-icon" : ""}">${this.dataManager.getAppBrandIconMeta?.()?.hasIcon ? '<img src="/branding/icon" alt="" width="25" height="25">' : "R"}</span><span class="brand-copy"><strong>${escapeHtml(this.dataManager.getSettings().appBrandName || "Reminder Bot")}</strong><small>Pengaturan koneksi</small></span></a>
-                <nav class="top-actions" aria-label="Aksi halaman"><a class="button" href="/dashboard">Kembali</a><a class="button" href="/transport">Muat ulang</a></nav>
+                <nav class="top-actions" aria-label="Aksi halaman"><a class="button" href="/dashboard">Kembali</a><a class="button" href="/transport/outbox">Kotak keluar</a><a class="button" href="/transport">Muat ulang</a></nav>
               </header>
               <section class="page-heading">
                 <p class="eyebrow">Kanal pengiriman</p>
@@ -2208,7 +2244,7 @@ class WebServer {
               </section>
               <div class="connection-grid">${instanceCards.join("")}</div>
               <section class="sending-panel">
-                <div><h2>Kontrol pengiriman</h2><p>${status.outboundEnabled ? "Pesan dapat dikirim melalui koneksi aktif." : "Periksa antrean pengingat sebelum mengaktifkan kembali pengiriman."}</p></div>
+                <div><h2>Kontrol pengiriman</h2><p>${status.outboundEnabled ? "Pesan dapat dikirim melalui koneksi aktif." : "Pantau pesan yang menunggu di kotak keluar."}</p></div>
                 <div class="sending-actions">
                   <form method="post" action="/transport/reconnect"><input type="hidden" name="csrfToken" value="${csrfToken}"><button type="submit" class="button">Hubungkan ulang</button></form>
                   ${status.outboundEnabled ? `
@@ -2260,9 +2296,7 @@ class WebServer {
           context: { type: "test" },
         });
         const deliveryConfirmed = result.deliveryStatus === "delivered" || result.deliveryStatus === "read";
-        this.activityLog.push(deliveryConfirmed ? "info" : "warn", "manual", deliveryConfirmed
-          ? `WhatsApp test message delivered to ${phoneNumber}`
-          : `WhatsApp test message accepted; delivery pending for ${phoneNumber}`, {
+        this.activityLog.push(deliveryConfirmed ? "info" : "warn", "manual", `Pesan uji WhatsApp diproses untuk ${phoneNumber}`, {
           event: "whatsapp.message.sent",
           provider: result.provider,
           deliveryStatus: result.deliveryStatus || "accepted",
@@ -2416,7 +2450,19 @@ class WebServer {
         return { ...reminder, message: this.reminderScheduler.buildReminderMessage(reminder, now) };
       });
     }));
-    this.app.get("/api/reminders/sent", requireApiAuth, handleApi(async () => this.dataManager.getSentReminders()));
+    this.app.get("/api/reminders/sent", requireApiAuth, handleApi(async () => {
+      const reminders = this.dataManager.getSentReminders();
+      if (!this.notificationBot.outbox) return reminders;
+      const states = await this.notificationBot.outbox.getStates(reminders.flatMap((row) => row.outboxId ? [row.outboxId] : []));
+      return reminders.map((reminder) => {
+        const state = states.get(reminder.outboxId);
+        if (!state) return reminder;
+        return {
+          ...reminder, providerStatus: state.deliveryStatus, deliveryStatus: state.deliveryStatus.toUpperCase(),
+          providerMessageId: state.messageId, deliveryError: state.reason,
+        };
+      });
+    }));
 
     this.app.get("/api/templates", requireApiAuth, handleApi(async () => this.templateManager.listTemplates()));
     this.app.post("/api/templates", requireApiAuth, handleApi(async (req) => this.templateManager.createTemplate(req.body.name, req.body.content)));
@@ -2464,12 +2510,13 @@ class WebServer {
       if (!isValidPhoneNumber(phoneNumber)) throw new Error("Nomor tujuan tidak valid.");
       if (!message) throw new Error("Pesan notifikasi wajib diisi.");
 
-      const delivery = await this.notificationBot.sendMessage(phoneNumber, message);
+      const delivery = await this.notificationBot.sendMessage(phoneNumber, message, {
+        expiresAt: outboxDeadline(req.body.expiresInHours),
+        context: { type: "manual", contactId: selectedContact?.id },
+      });
       const deliveryStatus = delivery.deliveryStatus || "accepted";
       const deliveryConfirmed = deliveryStatus === "delivered" || deliveryStatus === "read";
-      this.activityLog.push(deliveryConfirmed ? "info" : "warn", "manual", deliveryConfirmed
-        ? `Manual notification delivered to ${phoneNumber}`
-        : `Manual notification accepted by WhatsApp; delivery pending for ${phoneNumber}`, { deliveryStatus });
+      this.activityLog.push(deliveryConfirmed ? "info" : "warn", "manual", `Pesan WhatsApp manual diproses untuk ${phoneNumber}`, { deliveryStatus });
       return {
         phoneNumber,
         contactId: selectedContact?.id || null,
@@ -2477,6 +2524,7 @@ class WebServer {
         status: deliveryStatus,
         deliveryStatus,
         messageId: delivery.messageId || null,
+        outboxId: delivery.outboxId || null,
       };
     }));
 
@@ -2484,12 +2532,13 @@ class WebServer {
       const title = sanitizeInput(req.body.title) || "Status Bot";
       const body = sanitizeMultilineText(req.body.message);
       if (!body) throw new Error("Pesan broadcast wajib diisi.");
+      const expiresAt = outboxDeadline(req.body.expiresInHours);
       const total = Math.max(1, Number(this.dataManager.getAdminRecipients().length) || 0);
       const job = this.createBackgroundJob({
         type: "ADMIN_BROADCAST",
         total,
         run: (update) => this.backgroundOperationLock.runExclusive("admin-broadcast", () => (
-          this.notificationBot.sendAdminBroadcast(title, body, { onProgress: update })
+          this.notificationBot.sendAdminBroadcast(title, body, { onProgress: update, messageOptions: { expiresAt, dedupeKey: job.id } })
         )),
       });
       res.status(202);
@@ -2505,6 +2554,7 @@ class WebServer {
         body = sanitizeMultilineText(await fs.readFile(templatePath, "utf-8"));
       }
       if (!body) throw new Error("Pesan broadcast wajib diisi.");
+      const expiresAt = outboxDeadline(req.body.expiresInHours);
       const settings = this.dataManager.getSettings();
       const companyName = sanitizeInput(settings.companyName) || DEFAULT_SETTINGS.companyName;
       const supportSignature = sanitizeInput(settings.supportSignature)
@@ -2515,6 +2565,7 @@ class WebServer {
         total,
         run: (update) => this.backgroundOperationLock.runExclusive("contact-broadcast", async () => (
           this.notificationBot.sendContactBroadcast(title, body, {
+            messageOptions: { expiresAt, dedupeKey: job.id },
             onProgress: update,
             renderMessage: (contact, content) =>
               this.templateManager.applyTemplate(content, {

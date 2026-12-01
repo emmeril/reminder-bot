@@ -542,8 +542,8 @@ function createDashboardState() {
           sent: { key: "", direction: "" },
         },
         forms: {
-          manual: { contactId: "", phoneNumber: "", templateName: "", message: "" },
-          broadcast: { title: "", templateName: "", message: "" },
+          manual: { contactId: "", phoneNumber: "", templateName: "", message: "", expiresInHours: "24" },
+          broadcast: { title: "", templateName: "", message: "", expiresInHours: "24" },
           recipients: "",
           contact: {
             id: "",

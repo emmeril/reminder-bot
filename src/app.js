@@ -98,6 +98,7 @@ async function bootstrap() {
   await dataManager.syncActiveRemindersWithTemplates(await templateManager.listTemplates());
 
   const reminderScheduler = new ReminderScheduler(notificationBot, dataManager, activityLog);
+  await notificationBot.configureOutbox({ mikrotikService, reminderScheduler });
   const webServer = new WebServer(
     notificationBot,
     dataManager,

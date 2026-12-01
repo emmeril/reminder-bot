@@ -211,6 +211,7 @@
         <aside x-show="activeMenu === 'notifications'" x-transition.opacity class="space-y-0 grid gap-6 md:grid-cols-2 w-full">
         <section x-show="activeMenu === 'notifications'" x-transition.opacity class="panel-shell notify-manual-card rounded-[1.75rem] p-5 shadow-soft backdrop-blur-xl">
           <h2 class="font-display text-2xl"><i class="fa-solid fa-paper-plane mr-2 text-clay"></i>Pesan personal</h2>
+          <a href="/transport/outbox" class="inline-flex min-h-11 items-center font-semibold text-moss underline">Lihat kotak keluar WhatsApp</a>
           <form class="mt-4 space-y-4" @submit.prevent="sendManualNotification()">
             <label class="block text-sm text-ink/60">
               Pilih contact (opsional)
@@ -238,8 +239,14 @@
               Pesan
               <textarea x-model="forms.manual.message" class="mt-2 min-h-32 w-full rounded-2xl border border-ink/10 bg-white px-4 py-3 outline-none transition focus:border-clay" placeholder="Tulis status update atau alert manual" required></textarea>
             </label>
+            <label class="block text-sm text-ink/60">
+              Batas waktu kirim
+              <select x-model="forms.manual.expiresInHours" class="mt-2 w-full rounded-2xl border border-ink/10 bg-white px-4 py-3">
+                <option value="1">1 jam</option><option value="6">6 jam</option><option value="24">24 jam</option><option value="48">2 hari</option>
+              </select>
+            </label>
             <button class="w-full rounded-full bg-gradient-to-r from-clay to-orange-400 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-clay/20">
-              <i class="fa-solid fa-paper-plane mr-2"></i>Kirim Sekarang
+              <i class="fa-solid fa-paper-plane mr-2"></i>Kirim pesan
             </button>
             <p x-cloak x-show="formErrors.manual" x-transition class="rounded-2xl border border-clay/20 bg-clay/5 px-4 py-3 text-sm font-semibold text-clay" x-text="formErrors.manual"></p>
           </form>
@@ -265,6 +272,12 @@
             <label class="block text-sm text-ink/60">
               Pesan
               <textarea x-model="forms.broadcast.message" class="mt-2 min-h-32 w-full rounded-2xl border border-ink/10 bg-white px-4 py-3 outline-none transition focus:border-clay" placeholder="Tulis pesan broadcast..." required></textarea>
+            </label>
+            <label class="block text-sm text-ink/60">
+              Batas waktu kirim
+              <select x-model="forms.broadcast.expiresInHours" class="mt-2 w-full rounded-2xl border border-ink/10 bg-white px-4 py-3">
+                <option value="1">1 jam</option><option value="6">6 jam</option><option value="24">24 jam</option><option value="48">2 hari</option>
+              </select>
             </label>
             <button type="submit" :disabled="loading.broadcast" class="w-full rounded-full bg-gradient-to-r from-moss to-green-400 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-moss/20 disabled:cursor-not-allowed disabled:opacity-60">
               <i class="fa-solid mr-2" :class="loading.broadcast ? 'fa-circle-notch fa-spin' : 'fa-bullhorn'"></i><span x-text="loading.broadcast ? 'Mengirim broadcast...' : 'Kirim Broadcast'"></span>
@@ -1869,13 +1882,13 @@
                           class="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-bold uppercase"
                           :class="String(item.deliveryStatus || 'SENT').toUpperCase() === 'UNCONFIRMED'
                             ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-200'
-                            : (String(item.deliveryStatus || 'SENT').toUpperCase() === 'FAILED'
+                            : (['FAILED', 'EXPIRED'].includes(String(item.deliveryStatus || 'SENT').toUpperCase())
                               ? 'bg-red-50 text-red-600 ring-1 ring-red-100'
                               : 'bg-moss/10 text-moss ring-1 ring-moss/10')"
                         >
                           <i :class="String(item.deliveryStatus || 'SENT').toUpperCase() === 'UNCONFIRMED'
                             ? 'fa-solid fa-circle-question'
-                            : (String(item.deliveryStatus || 'SENT').toUpperCase() === 'FAILED'
+                            : (['FAILED', 'EXPIRED'].includes(String(item.deliveryStatus || 'SENT').toUpperCase())
                               ? 'fa-solid fa-circle-xmark'
                               : 'fa-solid fa-circle-check')"></i>
                           <span x-text="String(item.deliveryStatus || 'SENT').toUpperCase() === 'UNCONFIRMED' ? 'BELUM TERKONFIRMASI' : (item.deliveryStatus || 'SENT')"></span>

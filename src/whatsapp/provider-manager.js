@@ -13,7 +13,10 @@ class WhatsAppProviderManager {
       retryDelayMs: CONFIG.WHATSAPP_RETRY_DELAY * 1000,
       activityLog: this.activityLog,
     });
-    this.provider.setDeliveryStatusHandler?.((update) => this.queue.handleDeliveryStatus(update));
+    this.provider.setDeliveryStatusHandler?.((update) => {
+      this.queue.handleDeliveryStatus(update);
+      this.deliveryObserver?.(update);
+    });
   }
 
   async initialize() {

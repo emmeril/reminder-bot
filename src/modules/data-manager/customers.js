@@ -3169,6 +3169,7 @@ class CustomerDataManager extends DataManagerCore {
         deliveryStatus: extras.deliveryStatus || "SENT",
         whatsappProvider: extras.whatsappProvider || reminder.whatsappProvider || null,
         providerMessageId: extras.providerMessageId || reminder.providerMessageId || null,
+        ...(extras.outboxId ? { outboxId: extras.outboxId } : {}),
         providerStatus: extras.providerStatus || (extras.deliveryStatus === "FAILED" ? "failed" : "sent"),
         providerError: extras.providerError || extras.deliveryError || reminder.providerError || null,
       };
@@ -3208,6 +3209,7 @@ class CustomerDataManager extends DataManagerCore {
         deliveryStatus: extras.deliveryStatus || "SENT",
         whatsappProvider: extras.whatsappProvider || reminder.whatsappProvider || null,
         providerMessageId: extras.providerMessageId || reminder.providerMessageId || null,
+        ...(extras.outboxId ? { outboxId: extras.outboxId } : {}),
         providerStatus: extras.providerStatus || (extras.deliveryStatus === "FAILED" ? "failed" : "sent"),
         providerError: extras.providerError || extras.deliveryError || reminder.providerError || null,
       };

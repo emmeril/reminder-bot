@@ -610,7 +610,7 @@ class BaileysConnection {
       );
       if (remainingDelay > 0) await sleep(remainingDelay);
 
-      const result = await this.sendRequest(number, message);
+      const result = await this.sendRequest(number, message, options);
       this.lastSentAt = Date.now();
       return { ...result, attempts: 1 };
     } catch (error) {
@@ -830,7 +830,7 @@ class BaileysConnection {
     };
   }
 
-  async sendRequest(number, message) {
+  async sendRequest(number, message, options = {}) {
     this.assertOutboundReady();
 
     const normalized = normalizePhoneNumber(number);
@@ -847,6 +847,13 @@ class BaileysConnection {
 
     try {
       const { primaryJid, fallbackJid } = await this.resolveRecipientJids(normalized);
+      await options.beforeSend?.();
+      try {
+        this.assertOutboundReady();
+      } catch (error) {
+        error.whatsappNotSubmitted = true;
+        throw error;
+      }
       let delivery;
       try {
         delivery = await this.sendToRecipientJid(primaryJid, normalized, message);
@@ -889,6 +896,7 @@ class BaileysConnection {
       error.code = cause.code;
       error.retryable = cause.retryable;
       error.statusCode = cause.statusCode;
+      error.whatsappNotSubmitted = cause.whatsappNotSubmitted;
       throw error;
     }
   }

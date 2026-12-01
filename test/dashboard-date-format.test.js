@@ -1973,7 +1973,7 @@ test("API browser membatalkan permintaan yang melewati batas waktu", async () =>
   assert.equal(aborted, true);
 });
 
-test("broadcast massal memakai pekerjaan latar belakang dan menghitung status accepted", async () => {
+test("broadcast massal menampilkan status antrean dan penerimaan secara terpisah", async () => {
   const app = createDashboardApp();
   const requests = [];
   let notification = "";
@@ -1985,11 +1985,12 @@ test("broadcast massal memakai pekerjaan latar belakang dan menghitung status ac
       id: "job-broadcast-ui",
       type: "CONTACT_BROADCAST",
       status: "COMPLETED",
-      progress: 2,
-      total: 2,
+      progress: 3,
+      total: 3,
       result: [
         { phoneNumber: "628111111111", status: "accepted" },
         { phoneNumber: "628222222222", status: "failed" },
+        { phoneNumber: "628333333333", status: "queued" },
       ],
     };
   };
@@ -1999,7 +2000,7 @@ test("broadcast massal memakai pekerjaan latar belakang dan menghitung status ac
   await app.sendBroadcast();
 
   assert.deepEqual(requests, [{ url: "/api/notifications/broadcast", method: "POST" }]);
-  assert.equal(notification, "Broadcast terkirim: 1 berhasil, 1 gagal.");
+  assert.equal(notification, "Broadcast selesai diproses. 1 dalam antrean, 1 diproses WhatsApp, 1 gagal.");
   assert.equal(app.getOperationJobMessage({ type: "CONTACT_BROADCAST", progress: 7, total: 10 }), "Mengirim pesan 7 dari 10 pelanggan...");
   assert.equal(app.getOperationJobMessage({ type: "MIKROTIK_BACKUP", phase: "CREATING_BACKUP" }), "Membuat file backup MikroTik...");
 });

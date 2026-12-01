@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const { generatePortalPassword } = require("../../portal-password");
+const { getHotspotFingerprint } = require("../../whatsapp/outbox-policy");
 const {
   BILLING_REMINDER_STOP_DEBT_COUNT,
   DEFAULT_SETTINGS,
@@ -8,6 +9,7 @@ const {
 } = require("../../config");
 const {
   normalizePhoneNumber,
+  isValidPhoneNumber,
   parseBoolean,
   sanitizeInput,
   sanitizeMultilineText,
@@ -176,7 +178,9 @@ function registerCustomerRoutes({
       throw error;
     }
 
-    const phone = await requireRegisteredWhatsAppNumber(contact.phoneNumber);
+    const phoneNumber = normalizePhoneNumber(contact.phoneNumber);
+    if (notificationBot.outbox && !isValidPhoneNumber(phoneNumber)) throw new Error("Nomor WhatsApp pelanggan tidak valid.");
+    const phone = notificationBot.outbox ? { phoneNumber } : await requireRegisteredWhatsAppNumber(contact.phoneNumber);
     const sentAccounts = [];
     const portalLoginUrl = `${req.protocol}://${req.get("host")}/pelanggan/login`;
     const portalPassword = includePortal ? generatePortalPassword() : "";
@@ -233,7 +237,11 @@ function registerCustomerRoutes({
     try {
       delivery = await notificationBot.sendMessage(phone.phoneNumber, message, {
         maxAttempts: 1,
-        context: { type: "customer-account-credentials", contactId: String(contact.id) },
+        context: {
+          type: "customer-account-credentials", contactId: String(contact.id), portalHash: rotation?.currentHash,
+          previousPortalHash: rotation?.previousHash,
+          hotspotFingerprint: includeHotspot ? getHotspotFingerprint(portalData.hotspot) : null,
+        },
       });
       if (delivery?.unconfirmed === true || delivery?.confirmed === false) {
         throw new Error("WhatsApp belum mengonfirmasi penerimaan kredensial akun.");
@@ -252,7 +260,7 @@ function registerCustomerRoutes({
       throw error;
     }
     if (includePortal) invalidateCustomerSessions(contact.id);
-    activityLog.push("info", "customer-account", `Akun pelanggan dikirim ke ${contact.phoneNumber}`, {
+    activityLog.push("info", "customer-account", `Pengiriman akun pelanggan diproses untuk ${contact.phoneNumber}`, {
       contactId: String(contact.id),
       accounts: sentAccounts,
       provider: delivery.provider || null,
@@ -467,7 +475,7 @@ function registerCustomerRoutes({
 
     const transactionId = `TRX-${Date.now()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
     try {
-      await notificationBot.sendPaymentNotification(updatedContact, transactionId, effectivePaymentType, {
+      const delivery = await notificationBot.sendPaymentNotification(updatedContact, transactionId, effectivePaymentType, {
         paymentAmount: appliedPaymentAmount,
         remainingDebtAmount,
       });
@@ -478,7 +486,8 @@ function registerCustomerRoutes({
         paymentAmount: appliedPaymentAmount,
         remainingDebtAmount,
         paymentRecorded,
-        notificationSent: true,
+        notificationSent: !["queued", "review"].includes(delivery?.deliveryStatus),
+        notificationDeliveryStatus: delivery?.deliveryStatus || null,
         hotspotRecovery,
       };
     } catch (error) {
@@ -574,7 +583,7 @@ function registerCustomerRoutes({
     const transactionId = `TRX-${Date.now()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
     const effectivePaymentType = paymentType || updated.paymentType || PAYMENT_TYPES.CURRENT_ONLY;
     try {
-      await notificationBot.sendPaymentNotification(updated, transactionId, effectivePaymentType, {
+      const delivery = await notificationBot.sendPaymentNotification(updated, transactionId, effectivePaymentType, {
         paymentAmount: Math.max(0, Number(updated.monthlyPaymentAmount) || 0),
         remainingDebtAmount: Math.max(0, Number(updated.debtAmount) || 0),
         activeUntil: updated.serviceActiveUntil || updated.hotspotReactivationAt || null,
@@ -583,7 +592,8 @@ function registerCustomerRoutes({
         ...dataManager.toPublicContact(updated),
         transactionId,
         paymentRecorded,
-        notificationSent: true,
+        notificationSent: !["queued", "review"].includes(delivery?.deliveryStatus),
+        notificationDeliveryStatus: delivery?.deliveryStatus || null,
         hotspotRecovery,
       };
     } catch (error) {

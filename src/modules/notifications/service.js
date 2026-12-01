@@ -1,4 +1,5 @@
 const {
+  CONFIG,
   BILLING_REMINDER_STOP_DEBT_COUNT,
   DEFAULT_SETTINGS,
   PAYMENT_STATUS,
@@ -6,6 +7,8 @@ const {
 } = require("../../config");
 const TelegramManager = require("../../telegram-manager");
 const WhatsAppProviderManager = require("../../whatsapp/provider-manager");
+const WhatsAppOutbox = require("../../whatsapp/outbox");
+const { getHotspotFingerprint, validateOutboxMessage } = require("../../whatsapp/outbox-policy");
 const {
   HOTSPOT_ACCESS_MODES,
   HOTSPOT_PROVISIONING_STATUS,
@@ -14,6 +17,7 @@ const {
 } = require("../customers/domain");
 const {
   buildBillingDetails,
+  formatDateTime,
   formatBillingPeriodLabel,
   getBillingPeriodParts,
   makeBillingPeriodKey,
@@ -40,7 +44,11 @@ class NotificationBot {
   }
 
   async initialize() {
-    await this.providerManager.initialize();
+    try {
+      await this.providerManager.initialize();
+    } finally {
+      this.outbox?.start();
+    }
     const status = await this.getTransportStatus();
     const level = status.deviceReady ? "info" : "warn";
     this.activityLog.push(
@@ -53,13 +61,77 @@ class NotificationBot {
     return status;
   }
 
-  async sendMessage(phoneNumber, message, options = {}) {
+  async configureOutbox({ mikrotikService, reminderScheduler }) {
+    const pause = await this.dataManager.models.Setting.findByPk("whatsapp-outbound-paused");
+    this.outboundPaused = pause?.value === true;
+    this.outbox = new WhatsAppOutbox({
+      model: this.dataManager.models.WhatsAppOutbox,
+      secret: CONFIG.SESSION_SECRET,
+      canSend: async () => !this.outboundPaused && (await this.providerManager.provider.getStatus()).canSend === true,
+      send: (...args) => this.providerManager.sendMessage(...args),
+      write: (operation) => this.dataManager.withDatabaseWrite(operation),
+      validate: (item) => validateOutboxMessage(item, { dataManager: this.dataManager, mikrotikService, reminderScheduler }),
+      onOutcome: (context, result, details) => this.recordOutboxOutcome(context, result, details),
+      activityLog: this.activityLog,
+    });
+    this.providerManager.deliveryObserver = (update) => {
+      void this.outbox.handleDeliveryStatus(update).catch(() => {
+        this.activityLog.push("warn", "whatsapp.outbox", "Konfirmasi pengiriman WhatsApp gagal disimpan.");
+      });
+    };
+  }
+
+  async recordOutboxOutcome(context, result, { background, phone, message } = {}) {
+    const status = result.deliveryStatus;
+    const received = ["accepted", "delivered", "read"].includes(status);
+    if (context.type === "ap-down") {
+      const sentAt = received ? new Date() : null;
+      await this.dataManager.finishApDownNotification(context.incidentId, context.contactId, status, sentAt);
+    }
+    if (context.type === "payment" && context.purchaseNotification) {
+      const state = { accepted: "SENT", delivered: "SENT", read: "SENT", review: "REVIEW", expired: "FAILED", failed: "FAILED" }[status];
+      if (state) await this.dataManager.setActivePeriodNotificationStatus(context.transactionId, state);
+    }
+    if (context.type === "customer-account-credentials" && background && context.portalHash
+      && ["expired", "failed"].includes(status)) {
+      await this.dataManager.restoreCustomerPortalPassword(context.contactId, context.previousPortalHash, context.portalHash);
+    }
+    if (context.type === "reminder" && received && this.dataManager.getSettings().notifyAdminsOnDelivery) {
+      const contact = this.dataManager.getContact(context.contactId);
+      const date = formatDateTime(context.reminderDateTime, this.dataManager.getTimezone());
+      await this.sendAdminBroadcast("Reminder terkirim", `Tujuan: ${contact?.name || phone} (${phone})\nJadwal: ${date}\n\n${message}`, {
+        silentLog: true, messageOptions: { dedupeKey: result.outboxId },
+      });
+    }
+  }
+
+  async getOutbox(filter, page) {
+    return this.outbox ? this.outbox.list(filter, page) : { items: [], counts: {}, hasNext: false };
+  }
+
+  deliveryOptions(options) {
     const settings = this.dataManager.getSettings();
-    const result = await this.providerManager.sendMessage(phoneNumber, message, {
+    return {
       minDelayMs: Math.max(0, Number(settings.waRandomDelayMinSeconds) || 0) * 1000,
       maxDelayMs: Math.max(0, Number(settings.waRandomDelayMaxSeconds) || 0) * 1000,
       ...options,
-    });
+    };
+  }
+
+  async sendMessage(phoneNumber, message, options = {}) {
+    const sendOptions = this.deliveryOptions(options);
+    const result = this.outbox
+      ? await this.outbox.submit(phoneNumber, message, sendOptions)
+      : await this.providerManager.sendMessage(phoneNumber, message, sendOptions);
+    if (["queued", "review"].includes(result.deliveryStatus)) return result;
+    if (["expired", "failed"].includes(result.deliveryStatus) && result.outboxId) {
+      const error = new Error(result.deliveryStatus === "expired"
+        ? "Pesan sudah tidak berlaku. Lihat kotak keluar WhatsApp."
+        : "Pengiriman WhatsApp gagal. Lihat kotak keluar WhatsApp.");
+      error.statusCode = 422;
+      error.outboxId = result.outboxId;
+      throw error;
+    }
     const deliveryConfirmed = result.deliveryStatus === "delivered" || result.deliveryStatus === "read";
     this.activityLog.push(deliveryConfirmed ? "info" : "warn", deliveryConfirmed ? "notification" : "notification.pending", deliveryConfirmed
       ? `Pesan terkirim via ${result.provider} ke ${normalizePhoneNumber(phoneNumber)}`
@@ -91,11 +163,17 @@ class NotificationBot {
     if (recipients.length === 0) return [];
 
     const message = `*${title}*\n\n${body}`;
+    if (this.outbox) {
+      const targets = recipients.map((phoneNumber) => ({ phoneNumber }));
+      return this.queueBroadcast(targets, () => message, { ...options, type: "admin-broadcast" });
+    }
     const results = [];
 
     for (const phoneNumber of recipients) {
       try {
-        const delivery = await this.sendMessage(phoneNumber, message, options.messageOptions || {});
+        const delivery = await this.sendMessage(phoneNumber, message, {
+          queueOnly: true, context: { type: "admin-broadcast" }, ...options.messageOptions,
+        });
         results.push({ phoneNumber, status: delivery.deliveryStatus || "accepted", deliveryStatus: delivery.deliveryStatus || "accepted" });
       } catch (error) {
         results.push({ phoneNumber, status: "failed", error: error.message });
@@ -116,6 +194,12 @@ class NotificationBot {
   async sendContactBroadcast(title, body, options = {}) {
     const contacts = this.dataManager.getContacts();
     if (contacts.length === 0) return [];
+    if (this.outbox) {
+      return this.queueBroadcast(contacts, (contact) => {
+        const rendered = options.renderMessage ? options.renderMessage(contact, body) : body;
+        return `*${title}*\n\n${rendered}`;
+      }, { ...options, type: "broadcast" });
+    }
 
     const results = [];
 
@@ -126,7 +210,9 @@ class NotificationBot {
             ? options.renderMessage(contact, body)
             : body;
         const message = `*${title}*\n\n${renderedBody}`;
-        const delivery = await this.sendMessage(contact.phoneNumber, message);
+        const delivery = await this.sendMessage(contact.phoneNumber, message, {
+          queueOnly: true, ...options.messageOptions, context: { type: "broadcast", contactId: contact.id },
+        });
         results.push({ phoneNumber: contact.phoneNumber, name: contact.name, status: delivery.deliveryStatus || "accepted", deliveryStatus: delivery.deliveryStatus || "accepted" });
       } catch (error) {
         results.push({ phoneNumber: contact.phoneNumber, name: contact.name, status: "failed", error: error.message });
@@ -145,6 +231,22 @@ class NotificationBot {
       this.activityLog.push("info", "broadcast", `${title} dikirim ke ${successCount} contact(s), ${failedCount} gagal`);
     }
     return results;
+  }
+
+  async queueBroadcast(recipients, render, options) {
+    const messages = recipients.map((contact) => ({
+      phoneNumber: contact.phoneNumber,
+      message: render(contact),
+      options: this.deliveryOptions({
+        ...options.messageOptions, context: { type: options.type, contactId: contact.id },
+      }),
+    }));
+    const delivery = await this.outbox.submitBatch(messages);
+    options.onProgress?.({ phase: "QUEUED", completed: recipients.length, total: recipients.length });
+    return delivery.map((result, index) => ({
+      phoneNumber: recipients[index].phoneNumber, name: recipients[index].name,
+      status: result.deliveryStatus, deliveryStatus: result.deliveryStatus, outboxId: result.outboxId,
+    }));
   }
 
   getPaymentHotspotStatusText(contact) {
@@ -312,12 +414,24 @@ class NotificationBot {
     }
     message = message.replace(/\n{3,}/g, "\n\n").trim();
 
-    await this.sendMessage(contact.phoneNumber, message, options);
-    this.activityLog.push("info", "payment", `Notifikasi pembayaran terkirim ke ${contact.phoneNumber}`, {
+    const hotspot = hotspotAccountDetails && (this.dataManager.getContact?.(contact.id) || contact);
+    const hotspotFingerprint = hotspot && getContactHotspotAccessMode(hotspot) !== HOTSPOT_ACCESS_MODES.IP_BINDING_ONLY
+      ? getHotspotFingerprint(hotspot) || getHotspotFingerprint(this.dataManager.getCustomerPortalData?.(contact.id)?.hotspot)
+      : null;
+    const result = await this.sendMessage(contact.phoneNumber, message, {
+      ...options,
+      dedupeKey: transactionId && `${contact.id}:${transactionId}`,
+      context: {
+        type: "payment", contactId: contact.id, transactionId, paymentType, activeUntil: options.activeUntil,
+        gateway: options.gateway === true, purchaseNotification: options.purchaseNotification === true, hotspotFingerprint,
+      },
+    });
+    this.activityLog.push("info", "payment", `Notifikasi pembayaran diproses untuk ${contact.phoneNumber}`, {
       transactionId,
       contactId: contact.id,
+      deliveryStatus: result.deliveryStatus || "accepted",
     });
-    return { phoneNumber: contact.phoneNumber, transactionId };
+    return { ...result, phoneNumber: contact.phoneNumber, transactionId };
   }
 
   async sendBillingDebtReminder(contact, options = {}) {
@@ -419,8 +533,14 @@ class NotificationBot {
       }
     }
 
-    const delivery = await this.sendMessage(contactState.phoneNumber, message, options);
-    this.activityLog.push("info", "billing-reminder", `Pengingat tagihan terkirim ke ${contactState.phoneNumber}`, {
+    const delivery = await this.sendMessage(contactState.phoneNumber, message, {
+      ...options,
+      context: {
+        type: "billing-reminder", contactId: contactState.id,
+        billingPeriodKey: contactState.billingPeriodKey, totalAmount,
+      },
+    });
+    this.activityLog.push("info", "billing-reminder", `Pengingat tagihan diproses untuk ${contactState.phoneNumber}`, {
       contactId: contactState.id,
       debtCount,
       totalAmount,
@@ -436,6 +556,7 @@ class NotificationBot {
       totalAmount,
       provider: delivery.provider,
       messageId: delivery.messageId || null,
+      deliveryStatus: delivery.deliveryStatus || "accepted",
     };
   }
 
@@ -450,6 +571,7 @@ class NotificationBot {
     const settings = this.dataManager.getSettings();
     return {
       ...status,
+      ...(this.outboundPaused ? { canSend: false, outboundEnabled: false } : {}),
       transport: {
         ...status.transport,
         randomDelayMinMs: Math.max(0, Number(settings.waRandomDelayMinSeconds) || 0) * 1000,
@@ -484,20 +606,33 @@ class NotificationBot {
     return this.getTransportStatus();
   }
 
-  enableOutbound() {
+  async enableOutbound() {
     const provider = this.providerManager.providers.baileys;
     if (provider?.name === "baileys" && typeof provider.enableOutbound === "function") {
-      return provider.enableOutbound();
+      const status = provider.enableOutbound();
+      await this.saveOutboundPause(false);
+      return status;
     }
     return this.getStatus();
   }
 
-  disableOutbound() {
+  async disableOutbound() {
     const provider = this.providerManager.providers.baileys;
     if (provider?.name === "baileys" && typeof provider.disableOutbound === "function") {
-      return provider.disableOutbound();
+      const status = provider.disableOutbound();
+      await this.saveOutboundPause(true);
+      return status;
     }
     return this.getStatus();
+  }
+
+  async saveOutboundPause(value) {
+    if (!this.outbox) return;
+    if (value) this.outboundPaused = true;
+    await this.dataManager.withDatabaseWrite(() => this.dataManager.models.Setting.upsert({
+      key: "whatsapp-outbound-paused", value,
+    }));
+    this.outboundPaused = value;
   }
 
   async reconnect() {
@@ -511,7 +646,9 @@ class NotificationBot {
   }
 
   async shutdown() {
-    return this.providerManager.shutdown();
+    this.outbox?.stop();
+    await this.providerManager.shutdown();
+    await this.outbox?.whenIdle();
   }
 }
 

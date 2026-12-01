@@ -284,12 +284,10 @@ class ReminderScheduler {
     const status = this.notificationBot.getTransportStatus
       ? await this.notificationBot.getTransportStatus()
       : this.notificationBot.getStatus();
-    // Semua kondisi WA tidak siap—termasuk provider dimatikan, koneksi putus,
-    // dan pengiriman yang dijeda operator—tetap diproses. sendMessage() akan
-    // gagal, kemudian reminder diarsipkan sebagai FAILED dan siklus bulan
-    // berikutnya tetap dibuat.
     if (!status.whatsappProviderEnabled || !status.isAvailable || status.outboundEnabled !== true) {
-      this.activityLog.push("warn", "scheduler", "WhatsApp is unavailable, disabled, or outbound delivery is paused; due reminders will be finalized as failed");
+      this.activityLog.push("warn", "scheduler", this.notificationBot.outbox
+        ? "WhatsApp belum siap. Pengingat jatuh tempo akan disimpan di kotak keluar."
+        : "WhatsApp is unavailable, disabled, or outbound delivery is paused; due reminders will be finalized as failed");
     }
 
     this.isProcessing = true;
@@ -404,7 +402,14 @@ class ReminderScheduler {
           try {
             sendResult = await this.notificationBot.sendMessage(targetPhoneNumber, outgoingMessage, {
               maxAttempts: 1,
-              context: { type: "reminder", reminderId: reminder.id },
+              dedupeKey: `${reminder.id}:${reminder.reminderDateTime}:${reminder.deliveryScheduleType}`,
+              context: {
+                type: "reminder", reminderId: reminder.id, contactId: reminderContact?.id || reminder.contactId,
+                activePeriodUntil: reminder.activePeriodUntil, gracePeriodEndsAt: reminder.gracePeriodEndsAt,
+                reminderDateTime: reminder.reminderDateTime, reminderKind: reminder.reminderKind,
+                deliveryScheduleType: reminder.deliveryScheduleType,
+                totalAmount: billing.totalAmount,
+              },
             });
             if (sendResult?.unconfirmed === true || sendResult?.confirmed === false) {
               const error = new Error("Provider tidak memberikan konfirmasi pengiriman");
@@ -437,17 +442,21 @@ class ReminderScheduler {
             continue;
           }
           const provider = sendResult?.provider || "baileys";
-          const deliveryStatus = provider === "baileys" ? "SENT_BAILEYS" : "SENT";
+          const deferred = ["queued", "review"].includes(sendResult?.deliveryStatus);
+          const deliveryStatus = deferred ? sendResult.deliveryStatus.toUpperCase() : provider === "baileys" ? "SENT_BAILEYS" : "SENT";
           const finalized = await this.finalizeReminderDelivery(reminder, {
             sentAt: new Date().toISOString(),
             deliveryStatus,
             whatsappProvider: provider,
             providerMessageId: sendResult?.providerMessageId || sendResult?.messageId || null,
-            providerStatus: "sent",
+            providerStatus: deferred ? sendResult.deliveryStatus : "sent",
+            outboxId: sendResult?.outboxId || null,
             message: outgoingMessage,
           }, deliveryStatus);
           const sentReminder = finalized.sentReminder;
           claimedReminderId = null;
+
+          if (deferred) continue;
 
           this.activityLog.push("info", "whatsapp.message.sent", `Message sent: ${targetPhoneNumber}`, {
             event: "whatsapp.message.sent",
@@ -456,7 +465,7 @@ class ReminderScheduler {
             providerMessageId: sendResult?.providerMessageId || sendResult?.messageId || null,
           });
 
-          if (this.dataManager.getSettings().notifyAdminsOnDelivery) {
+          if (!this.notificationBot.outbox && this.dataManager.getSettings().notifyAdminsOnDelivery) {
             try {
               await this.notificationBot.sendAdminBroadcast(
                 "Reminder terkirim",
@@ -1090,7 +1099,10 @@ class ApDownNotifier {
 
       let result;
       try {
-        result = await this.notificationBot.sendMessage(contact.phoneNumber, message);
+        result = await this.notificationBot.sendMessage(contact.phoneNumber, message, {
+          dedupeKey: `${incident.incidentId}:${contactId}`,
+          context: { type: "ap-down", incidentId: incident.incidentId, contactId, host: incident.host },
+        });
       } catch (error) {
         await this.dataManager.finishApDownNotification(incident.incidentId, contactId, "failed", null);
         this.activityLog.push("error", "ap-monitor", `Gagal kirim notifikasi AP DOWN ke ${contact.phoneNumber}`, {
@@ -1101,8 +1113,9 @@ class ApDownNotifier {
         continue;
       }
 
-      const sentAt = new Date();
       const status = result?.deliveryStatus || "accepted";
+      if (["queued", "review"].includes(status)) continue;
+      const sentAt = new Date();
       await this.dataManager.finishApDownNotification(incident.incidentId, contactId, status, sentAt);
       const confirmed = status === "delivered" || status === "read";
       this.activityLog.push("info", "ap-monitor", confirmed
