@@ -71,7 +71,7 @@ test("dua request berbeda untuk pelanggan sama tidak dapat memulai pembelian ket
   const secondId = "ACT-33333333-3333-4333-8333-333333333333";
   assert.equal(await manager.beginActivePeriodPurchaseRequest(contact.id, firstId), true);
   await manager.markActivePeriodPurchaseForReview(contact.id, firstId);
-  await assert.rejects(() => web.purchaseActivePeriod(contact.id, secondId), (error) => {
+  await assert.rejects(() => web.purchaseActivePeriod(contact.id, secondId, "cash"), (error) => {
     assert.equal(error.statusCode, 409);
     return true;
   });

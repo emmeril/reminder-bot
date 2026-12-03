@@ -2429,7 +2429,7 @@ test("semua kolom tabel target dapat diurutkan kecuali kolom aksi", () => {
     contactHotspot: 12,
     voucherProfiles: 4,
     voucherStats: 5,
-    revenue: 6,
+    revenue: 7,
     voucherRevenue: 7,
     monitorAp: 8,
     reminders: 7,
