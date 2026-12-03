@@ -31,6 +31,7 @@ const {
   isRecurringSubscription,
   listBillingPeriods,
   normalizeBillingCycle,
+  normalizeManualPaymentMethod,
   normalizeHotspotAccessMode,
   normalizeHotspotProvisioningOperation,
   normalizeHotspotProvisioningStatus,
@@ -836,6 +837,7 @@ class CustomerDataManager extends DataManagerCore {
       activeFrom: activeFrom.toISOString(),
       activeUntil: activeUntil.toISOString(),
       paymentProvider: sanitizeInput(String(payload.paymentProvider || "manual")) || "manual",
+      paymentMethod: normalizeManualPaymentMethod(payload.paymentMethod),
     };
   }
 

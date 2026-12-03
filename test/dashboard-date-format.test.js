@@ -367,6 +367,10 @@ test("aksi beli paket prabayar tersedia tanpa menuntut adanya tunggakan", async 
   app.loadLogs = async () => { refreshCount += 1; };
 
   app.purchaseActivePeriod(contact);
+  assert.equal(confirmation, null);
+  app.billingActionModal.paymentMethod = "bank_transfer";
+  app.purchaseActivePeriod(contact);
+  assert.match(confirmation.description, /Transfer Bank/);
   assert.equal(confirmation.title, "Beli masa aktif satu bulan?");
   assert.match(confirmation.description, /tanpa membuat tunggakan/);
   assert.equal(confirmation.processingMessage, "Mencatat pembelian masa aktif...");
@@ -376,7 +380,7 @@ test("aksi beli paket prabayar tersedia tanpa menuntut adanya tunggakan", async 
   assert.deepEqual(request, {
     url: "/api/contacts/contact-active-period-ui/active-period-purchase",
     method: "POST",
-    payload: { requestId: "ACT-12345678-1234-1234-1234-123456789abc" },
+    payload: { requestId: "ACT-12345678-1234-1234-1234-123456789abc", paymentMethod: "bank_transfer" },
   });
   assert.equal(storedRequests.size, 0);
   assert.match(notification, /Masa aktif tercatat sampai/);
@@ -958,6 +962,8 @@ test("ekspor laporan pendapatan membuat CSV aman dari formula spreadsheet", asyn
   assert.equal(link.download, "laporan-pendapatan-2026-10-01-sampai-2026-10-31.csv");
   assert.match(csv, /"'=Pelanggan Formula"/);
   assert.match(csv, /"100000"/);
+  assert.match(csv, /"Metode Pembayaran"/);
+  assert.match(csv, /"Belum tercatat"/);
 });
 
 test("laporan pendapatan voucher dimuat dan difilter terpisah dari pelanggan", async () => {
@@ -2697,4 +2703,41 @@ test("tombol Hapus ikon menggunakan API DELETE saat Simpan Pengaturan", async ()
   assert.deepEqual(calls, [["/api/settings", "PUT"], ["/api/settings/icon", "DELETE"]]);
   assert.equal(app.branding.hasIcon, false);
   assert.equal(app.branding.dirty, false);
+});
+
+test("laporan pelanggan membedakan metode tiap transaksi dan tidak menebak riwayat lama", () => {
+  const app = createDashboardApp();
+  app.revenueDateFrom = "2026-10-01";
+  app.revenueDateTo = "2026-10-31";
+  app.contacts = [{
+    id: "payment-method-report",
+    name: "Pelanggan Paket",
+    paymentMonths: {},
+    activePeriodPurchases: [
+      { id: "bank", paymentProvider: "manual", paymentMethod: "bank_transfer" },
+      { id: "cash", paymentProvider: "manual", paymentMethod: "cash" },
+      { id: "old", paymentProvider: "manual" },
+      { id: "online", paymentProvider: "midtrans" },
+    ].map((purchase) => ({
+      ...purchase,
+      amount: 100000,
+      purchasedAt: "2026-10-13T03:00:00.000Z",
+      activeUntil: "2026-11-13T03:00:00.000Z",
+    })),
+  }];
+  assert.equal(app.revenueTotal, 400000);
+  for (const [method, label] of [
+    ["bank_transfer", "Transfer Bank"],
+    ["cash", "Tunai (Cash)"],
+    ["unknown", "Belum tercatat"],
+    ["midtrans", "Online (Midtrans)"],
+  ]) {
+    app.filters.revenue.paymentMethod = method;
+    assert.equal(app.filteredRevenueEntries.length, 1);
+    assert.equal(app.getRevenuePaymentMethodLabel(app.filteredRevenueEntries[0].paymentMethod), label);
+  }
+  app.filters.revenue.paymentMethod = "ALL";
+  app.filters.revenue.search = "Tunai";
+  assert.equal(app.filteredRevenueEntries.length, 1);
+  assert.equal(app.filteredRevenueEntries[0].paymentMethod, "cash");
 });

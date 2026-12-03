@@ -32,6 +32,7 @@ const {
   isPrepaidPackage,
   isRecurringSubscription,
   normalizeHotspotAccessMode,
+  normalizeManualPaymentMethod,
   normalizeHotspotProvisioningOperation,
   normalizeHotspotProvisioningStatus,
   normalizeProfileMonthlyAmounts,
@@ -918,7 +919,7 @@ class WebServer {
     }
   }
 
-  async purchaseActivePeriod(contactId, requestId) {
+  async purchaseActivePeriod(contactId, requestId, paymentMethod) {
     return this.activePeriodPurchaseLock.runExclusive(String(contactId), async () => {
       if (!/^ACT-[0-9a-f-]{36}$/i.test(requestId)) {
         const error = new Error("ID permintaan pembelian tidak valid.");
@@ -937,6 +938,12 @@ class WebServer {
       if (previous.status === "PROCESSING" || previous.status === "REVIEW_REQUIRED") {
         const error = new Error("Status pembelian sebelumnya belum pasti. Periksa riwayat sebelum membuat pembelian baru.");
         error.statusCode = 409;
+        throw error;
+      }
+      const method = normalizeManualPaymentMethod(paymentMethod);
+      if (!method) {
+        const error = new Error("Pilih metode pembayaran Transfer Bank atau Tunai.");
+        error.statusCode = 400;
         throw error;
       }
       const contact = this.dataManager.getContact(contactId);
@@ -998,6 +1005,7 @@ class WebServer {
         activeFrom: activeFrom.toISOString(),
         activeUntil: activeUntil.toISOString(),
         paymentProvider: "manual",
+        paymentMethod: method,
       };
 
       let persisted;
@@ -1033,6 +1041,7 @@ class WebServer {
         contactId: contact.id,
         transactionId: purchase.id,
         amount: storedPurchase?.amount || contact.monthlyPaymentAmount,
+        paymentMethod: storedPurchase?.paymentMethod || method,
         activeUntil: purchase.activeUntil,
         operation,
       });
@@ -2341,7 +2350,7 @@ class WebServer {
       syncContactIpBindings: (contact, macAddresses) => this.syncContactIpBindings(contact, macAddresses),
       deleteContactWithHotspot: (contactId) => this.deleteContactWithHotspot(contactId),
       setHotspotContactDisabled: (contact, disabled) => this.setHotspotContactDisabled(contact, disabled),
-      purchaseActivePeriod: (contactId, requestId) => this.purchaseActivePeriod(contactId, requestId),
+      purchaseActivePeriod: (contactId, requestId, paymentMethod) => this.purchaseActivePeriod(contactId, requestId, paymentMethod),
       getActivePeriodPurchaseStatus: (contactId, requestId) => this.getActivePeriodPurchaseStatus(contactId, requestId),
       dispatchActivePeriodNotifications: () => this.dispatchActivePeriodNotifications(),
       createBackgroundJob: (options) => this.createBackgroundJob(options),

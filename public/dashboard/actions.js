@@ -349,6 +349,7 @@ function createDashboardActions() {
             open: true,
             contact,
             activeTab: "actions",
+            paymentMethod: "",
             amountDraft: String(contact.monthlyPaymentAmount ?? 0),
             amountSaving: false,
             amountError: "",
@@ -365,6 +366,7 @@ function createDashboardActions() {
             open: false,
             contact: null,
             activeTab: "actions",
+            paymentMethod: "",
             amountDraft: "",
             amountSaving: false,
             amountError: "",
@@ -497,14 +499,20 @@ function createDashboardActions() {
 
         purchaseActivePeriod(contact) {
           if (!this.canPurchaseActivePeriod(contact)) return;
+          const paymentMethod = this.billingActionModal.paymentMethod;
+          if (!["bank_transfer", "cash"].includes(paymentMethod)) {
+            this.notify("Pilih metode pembayaran terlebih dahulu.");
+            return;
+          }
+          const methodLabel = this.getRevenuePaymentMethodLabel(paymentMethod);
           const amount = this.formatRupiah(contact.monthlyPaymentAmount);
           const extending = Boolean(contact.packageActive && contact.hotspotReactivationAt);
           this.closeBillingActionModal();
           this.openDeleteConfirm({
             title: extending ? "Tambah masa aktif satu bulan?" : "Beli masa aktif satu bulan?",
             description: extending
-              ? `Pembayaran ${amount} akan menambah masa aktif satu bulan setelah paket yang sekarang.`
-              : `Pembayaran ${amount} akan mengaktifkan paket hotspot selama satu bulan tanpa membuat tunggakan.`,
+              ? `Pembayaran ${amount} melalui ${methodLabel} akan menambah masa aktif satu bulan setelah paket yang sekarang.`
+              : `Pembayaran ${amount} melalui ${methodLabel} akan mengaktifkan paket hotspot selama satu bulan tanpa membuat tunggakan.`,
             confirmLabel: extending ? "Tambah masa aktif" : "Beli dan aktifkan",
             processingMessage: extending ? "Menambah masa aktif..." : "Mencatat pembelian masa aktif...",
             action: async () => {
@@ -535,7 +543,7 @@ function createDashboardActions() {
                 } else {
                   result = await this.api(endpoint, {
                     method: "POST",
-                    body: JSON.stringify({ requestId }),
+                    body: JSON.stringify({ requestId, paymentMethod }),
                     timeoutMs: 30_000,
                     timeoutMessage: "Respons pembelian terlambat. Status transaksi sedang diperiksa.",
                     silent: true,
@@ -557,7 +565,8 @@ function createDashboardActions() {
               }
               sessionStorage.removeItem(storageKey);
               const notificationText = result.notificationQueued ? " Bukti pembayaran sedang dikirim." : "";
-              this.notify(`Masa aktif tercatat sampai ${this.formatDateTime(result.purchase.activeUntil)}.${notificationText}`);
+              const recordedMethod = this.getRevenuePaymentMethodLabel(this.getRevenuePaymentMethod(result.purchase));
+              this.notify(`Masa aktif tercatat sampai ${this.formatDateTime(result.purchase.activeUntil)}. Metode: ${recordedMethod}.${notificationText}`);
               await Promise.all([this.loadContacts(), this.loadStatus(), this.loadLogs()]);
             },
           });
