@@ -48,8 +48,10 @@ async function fixture(t) {
 test("retry pembelian manual mengembalikan transaksi lama tanpa menambah masa aktif dua kali", async (t) => {
   const { manager, web, contact, notificationCalls } = await fixture(t);
   const requestId = "ACT-11111111-1111-4111-8111-111111111111";
-  const first = await web.purchaseActivePeriod(contact.id, requestId);
-  const second = await web.purchaseActivePeriod(contact.id, requestId);
+  const first = await web.purchaseActivePeriod(contact.id, requestId, "bank_transfer");
+  const second = await web.purchaseActivePeriod(contact.id, requestId, "cash");
+  assert.equal(first.purchase.paymentMethod, "bank_transfer");
+  assert.equal(second.purchase.paymentMethod, "bank_transfer");
   assert.equal(first.purchase.id, requestId);
   assert.equal(second.purchase.id, requestId);
   assert.equal(second.reused, true);
@@ -69,7 +71,7 @@ test("dua request berbeda untuk pelanggan sama tidak dapat memulai pembelian ket
   const secondId = "ACT-33333333-3333-4333-8333-333333333333";
   assert.equal(await manager.beginActivePeriodPurchaseRequest(contact.id, firstId), true);
   await manager.markActivePeriodPurchaseForReview(contact.id, firstId);
-  await assert.rejects(() => web.purchaseActivePeriod(contact.id, secondId), (error) => {
+  await assert.rejects(() => web.purchaseActivePeriod(contact.id, secondId, "cash"), (error) => {
     assert.equal(error.statusCode, 409);
     return true;
   });
@@ -98,7 +100,7 @@ test("setelah respons hilang, pembelian tersimpan dipulihkan dari ID yang sama",
 test("reservasi transaksi dan riwayat pembelian tetap ada setelah database dibuka ulang", async (t) => {
   const { manager, web, contact } = await fixture(t);
   const requestId = "ACT-55555555-5555-4555-8555-555555555555";
-  const result = await web.purchaseActivePeriod(contact.id, requestId);
+  const result = await web.purchaseActivePeriod(contact.id, requestId, "cash");
   const reopened = new DataManager({ push() {} });
   await reopened.initDatabase();
   await reopened.loadFromDatabase();
@@ -106,7 +108,23 @@ test("reservasi transaksi dan riwayat pembelian tetap ada setelah database dibuk
     assert.equal((await reopened.getActivePeriodPurchaseRequest(contact.id, requestId)).status, "COMPLETED");
     assert.equal(reopened.getContact(contact.id).activePeriodPurchases.length, 1);
     assert.equal(reopened.getContact(contact.id).activePeriodPurchases[0].activeUntil, result.purchase.activeUntil);
+    assert.equal(reopened.getContact(contact.id).activePeriodPurchases[0].paymentMethod, "cash");
   } finally {
     await reopened.close();
   }
+});
+
+test("metode pembayaran manual wajib valid sebelum reservasi pembelian", async (t) => {
+  const { manager, web, contact } = await fixture(t);
+  const requestId = "ACT-77777777-7777-4777-8777-777777777777";
+  for (const method of [undefined, "", "midtrans", "other"]) {
+    await assert.rejects(() => web.purchaseActivePeriod(contact.id, requestId, method), (error) => {
+      assert.equal(error.statusCode, 400);
+      return true;
+    });
+  }
+  assert.equal(manager.getContact(contact.id).activePeriodPurchases.length, 0);
+  assert.equal((await web.getActivePeriodPurchaseStatus(contact.id, requestId)).status, "NOT_FOUND");
+  const result = await web.purchaseActivePeriod(contact.id, requestId, "bank_transfer");
+  assert.equal(result.purchase.paymentMethod, "bank_transfer");
 });

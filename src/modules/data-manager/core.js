@@ -34,6 +34,7 @@ const {
   isPrepaidPackage,
   isRecurringSubscription,
   normalizeBillingCycle,
+  normalizeManualPaymentMethod,
   normalizeHotspotProvisioningOperation,
   normalizeHotspotProvisioningStatus,
   normalizeSubscriptionType,
@@ -1146,6 +1147,7 @@ class DataManagerCore {
             activeFrom,
             activeUntil,
             paymentProvider: sanitizeInput(String(purchase?.paymentProvider || "manual")) || "manual",
+            paymentMethod: normalizeManualPaymentMethod(purchase?.paymentMethod),
           };
         })
         .filter(Boolean);

@@ -2080,13 +2080,14 @@ test("pembelian masa aktif mengaktifkan hotspot tanpa mengubah tunggakan", async
   const response = await fetch(`${baseUrl}/api/contacts/${contact.id}/active-period-purchase`, {
     method: "POST",
     headers: { cookie, "content-type": "application/json" },
-    body: JSON.stringify({ requestId: "ACT-66666666-6666-4666-8666-666666666666" }),
+    body: JSON.stringify({ requestId: "ACT-66666666-6666-4666-8666-666666666666", paymentMethod: "cash" }),
   });
   const payload = await response.json();
 
   assert.equal(response.status, 200);
   assert.equal(payload.data.operation, "ACTIVATE");
   assert.equal(payload.data.purchase.amount, 100000);
+  assert.equal(payload.data.purchase.paymentMethod, "cash");
   assert.equal(payload.data.contact.debtAmount, 200000);
   assert.equal(payload.data.contact.hotspotManualActivationWithArrears, true);
   assert.equal(payload.data.notificationSent, false);

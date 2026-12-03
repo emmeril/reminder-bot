@@ -9,11 +9,11 @@
   <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
   <link rel="stylesheet" href="/public/styles.css?v=__DASHBOARD_STYLES_VERSION__">
   <link rel="stylesheet" href="/public/interface.css?v=20261129-3">
-  <script defer src="/public/dashboard/state.js?v=20261129-2"></script>
+  <script defer src="/public/dashboard/state.js?v=20261203-payment-method"></script>
   <script defer src="/public/dashboard/ui.js?v=20261129-2"></script>
-  <script defer src="/public/dashboard/selectors.js?v=20261201-customer-revenue"></script>
+  <script defer src="/public/dashboard/selectors.js?v=20261203-payment-method"></script>
   <script defer src="/public/dashboard/data.js?v=20261130-profile-delete"></script>
-  <script defer src="/public/dashboard/actions.js?v=20261110-9"></script>
+  <script defer src="/public/dashboard/actions.js?v=20261203-payment-method"></script>
   <script defer src="/public/app.js?v=20261106-1"></script>
   <script defer src="/vendor/alpine.min.js"></script>
 </head>
@@ -1158,6 +1158,13 @@
                 <option value="PAID">Lunas</option>
                 <option value="PARTIAL">Sebagian</option>
               </select>
+              <select x-model="filters.revenue.paymentMethod" @change="resetPage('revenue')" class="filter-inline-select rounded-2xl border border-ink/10 bg-white px-4 py-3 text-sm outline-none transition focus:border-clay" aria-label="Filter metode pembayaran pelanggan">
+                <option value="ALL">Semua metode</option>
+                <option value="bank_transfer">Transfer Bank</option>
+                <option value="cash">Tunai (Cash)</option>
+                <option value="midtrans">Online (Midtrans)</option>
+                <option value="unknown">Belum tercatat</option>
+              </select>
               <select x-model.number="filters.revenue.pageSize" @change="resetPage('revenue')" class="filter-inline-size rounded-2xl border border-ink/10 bg-white px-4 py-3 text-sm outline-none transition focus:border-clay" aria-label="Jumlah laporan pelanggan per halaman">
                 <template x-for="size in pageSizes" :key="'revenue-size-' + size"><option :value="size" x-text="size + ' per halaman'"></option></template>
               </select>
@@ -1175,17 +1182,19 @@
                     <th class="px-4 py-3" :aria-sort="getSortAria('revenue', 'period')"><button type="button" class="table-sort-button" @click="toggleSort('revenue', 'period')" :aria-label="getSortLabel('revenue', 'period', 'Periode')"><span>Periode</span><i class="table-sort-indicator" :class="getSortIcon('revenue', 'period')" aria-hidden="true"></i></button></th>
                     <th class="px-4 py-3" :aria-sort="getSortAria('revenue', 'status')"><button type="button" class="table-sort-button" @click="toggleSort('revenue', 'status')" :aria-label="getSortLabel('revenue', 'status', 'Status')"><span>Status</span><i class="table-sort-indicator" :class="getSortIcon('revenue', 'status')" aria-hidden="true"></i></button></th>
                     <th class="px-4 py-3" :aria-sort="getSortAria('revenue', 'paymentType')"><button type="button" class="table-sort-button" @click="toggleSort('revenue', 'paymentType')" :aria-label="getSortLabel('revenue', 'paymentType', 'Jenis pembayaran')"><span>Jenis pembayaran</span><i class="table-sort-indicator" :class="getSortIcon('revenue', 'paymentType')" aria-hidden="true"></i></button></th>
+                    <th class="px-4 py-3" :aria-sort="getSortAria('revenue', 'paymentMethod')"><button type="button" class="table-sort-button" @click="toggleSort('revenue', 'paymentMethod')" :aria-label="getSortLabel('revenue', 'paymentMethod', 'Metode pembayaran')"><span>Metode pembayaran</span><i class="table-sort-indicator" :class="getSortIcon('revenue', 'paymentMethod')" aria-hidden="true"></i></button></th>
                     <th class="px-4 py-3" :aria-sort="getSortAria('revenue', 'amount')"><button type="button" class="table-sort-button" @click="toggleSort('revenue', 'amount')" :aria-label="getSortLabel('revenue', 'amount', 'Pendapatan')"><span>Pendapatan</span><i class="table-sort-indicator" :class="getSortIcon('revenue', 'amount')" aria-hidden="true"></i></button></th>
                     <th class="px-4 py-3" :aria-sort="getSortAria('revenue', 'paymentDate')"><button type="button" class="table-sort-button" @click="toggleSort('revenue', 'paymentDate')" :aria-label="getSortLabel('revenue', 'paymentDate', 'Tanggal tercatat')"><span>Tanggal tercatat</span><i class="table-sort-indicator" :class="getSortIcon('revenue', 'paymentDate')" aria-hidden="true"></i></button></th>
                   </tr></thead>
                   <tbody class="divide-y divide-ink/6 bg-white/70">
-                    <template x-if="!filteredRevenueEntries.length"><tr><td colspan="6" class="px-4 py-8 text-center text-ink/45" x-text="contacts.length ? 'Belum ada pendapatan pelanggan pada rentang tanggal ini.' : 'Belum ada data pelanggan.'"></td></tr></template>
+                    <template x-if="!filteredRevenueEntries.length"><tr><td colspan="7" class="px-4 py-8 text-center text-ink/45" x-text="contacts.length ? 'Belum ada pendapatan pelanggan pada rentang tanggal ini.' : 'Belum ada data pelanggan.'"></td></tr></template>
                     <template x-for="entry in paginatedRevenueEntries" :key="entry.id">
                       <tr>
                         <td class="px-4 py-4" data-label="Pelanggan"><strong class="customer-name" x-text="entry.name"></strong><small class="customer-meta" x-text="entry.phoneNumber"></small></td>
                         <td class="px-4 py-4" data-label="Periode"><strong x-text="getRevenuePeriodLabel(entry.period)"></strong></td>
                         <td class="px-4 py-4" data-label="Status"><span class="inline-flex rounded-full px-3 py-1 text-xs font-semibold" :class="entry.status === 'PAID' ? 'bg-moss/10 text-moss' : 'bg-amber-100 text-amber-800'" x-text="entry.status === 'PAID' ? 'Lunas' : 'Sebagian'"></span></td>
                         <td class="px-4 py-4" data-label="Jenis pembayaran"><span x-text="getPaymentTypeLabel(entry.paymentType)"></span><small x-show="entry.activeUntil" class="customer-meta" x-text="'Aktif sampai ' + formatDateTime(entry.activeUntil)"></small></td>
+                        <td class="px-4 py-4" data-label="Metode pembayaran"><span x-text="getRevenuePaymentMethodLabel(entry.paymentMethod)"></span></td>
                         <td class="px-4 py-4" data-label="Pendapatan"><strong x-text="formatRupiah(entry.amount)"></strong></td>
                         <td class="px-4 py-4" data-label="Tanggal tercatat"><span x-text="entry.paymentDate ? formatDateTime(entry.paymentDate) : 'Belum tercatat'"></span></td>
                       </tr>
@@ -2172,8 +2181,16 @@
             <div>
               <strong x-text="getActivePeriodPurchaseLabel(billingActionModal.contact)"></strong>
               <small x-text="getActivePeriodPurchaseHelp(billingActionModal.contact)"></small>
+              <label class="billing-action-payment-method" for="prepaid-payment-method">
+                <span>Metode pembayaran</span>
+                <select id="prepaid-payment-method" x-model="billingActionModal.paymentMethod" required>
+                  <option value="" disabled>Pilih metode pembayaran</option>
+                  <option value="bank_transfer">Transfer Bank</option>
+                  <option value="cash">Tunai (Cash)</option>
+                </select>
+              </label>
             </div>
-            <button type="button" @click="purchaseActivePeriod(billingActionModal.contact)" class="billing-action-option" :aria-label="getActivePeriodPurchaseLabel(billingActionModal.contact)" :title="getActivePeriodPurchaseLabel(billingActionModal.contact)">
+            <button type="button" @click="purchaseActivePeriod(billingActionModal.contact)" :disabled="!billingActionModal.paymentMethod" class="billing-action-option" :aria-label="getActivePeriodPurchaseLabel(billingActionModal.contact)" :title="getActivePeriodPurchaseLabel(billingActionModal.contact)">
               <i class="fa-solid fa-wifi"></i>
               <span x-text="formatRupiah(billingActionModal.contact?.monthlyPaymentAmount)"></span>
             </button>

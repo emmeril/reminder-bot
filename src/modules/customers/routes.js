@@ -386,7 +386,7 @@ function registerCustomerRoutes({
     const requestId = req.body?.requestId === undefined
       ? undefined
       : String(req.body.requestId || "");
-    const result = await purchaseActivePeriod(req.params.id, requestId);
+    const result = await purchaseActivePeriod(req.params.id, requestId, req.body?.paymentMethod);
     if (!result.reused) {
       void Promise.resolve().then(() => dispatchActivePeriodNotifications?.()).catch((error) => {
         activityLog.push("error", "payment", `Notifikasi paket belum dapat diproses: ${error.message}`);

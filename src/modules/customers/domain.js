@@ -35,6 +35,10 @@ const HOTSPOT_ACCESS_MODES = Object.freeze({
   IP_BINDING_ONLY: "IP_BINDING_ONLY",
   BOTH: "BOTH",
 });
+function normalizeManualPaymentMethod(value) {
+  return value === "bank_transfer" || value === "cash" ? value : null;
+}
+
 function normalizeHotspotProvisioningStatus(value, fallback = HOTSPOT_PROVISIONING_STATUS.NONE) {
   const normalized = String(value || "").trim().toUpperCase();
   return Object.values(HOTSPOT_PROVISIONING_STATUS).includes(normalized) ? normalized : fallback;
@@ -240,6 +244,7 @@ module.exports = {
   isRecurringSubscription,
   listBillingPeriods,
   normalizeBillingCycle,
+  normalizeManualPaymentMethod,
   normalizeHotspotAccessMode,
   normalizeHotspotProvisioningOperation,
   normalizeHotspotProvisioningStatus,

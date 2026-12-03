@@ -933,6 +933,21 @@ function createDashboardSelectors() {
           return this.paginate(this.filteredVoucherRevenueEntries, "voucherRevenue");
         },
 
+        getRevenuePaymentMethod(payment) {
+          if (payment?.paymentProvider === "midtrans") return "midtrans";
+          if (["bank_transfer", "cash"].includes(payment?.paymentMethod)) return payment.paymentMethod;
+          return "unknown";
+        },
+
+        getRevenuePaymentMethodLabel(method) {
+          switch (method) {
+            case "bank_transfer": return "Transfer Bank";
+            case "cash": return "Tunai (Cash)";
+            case "midtrans": return "Online (Midtrans)";
+            default: return "Belum tercatat";
+          }
+        },
+
         get revenueEntries() {
           if (!this.validateRevenueDateRange()) return [];
 
@@ -965,6 +980,7 @@ function createDashboardSelectors() {
                     period,
                     status: status === "PAID" ? "PAID" : "PARTIAL",
                     paymentType: payment.paymentType || null,
+                    paymentMethod: this.getRevenuePaymentMethod(payment),
                     amount,
                     paymentDate,
                     activeUntil: null,
@@ -987,6 +1003,7 @@ function createDashboardSelectors() {
                   period: purchasePeriod,
                   status: "PAID",
                   paymentType: "ACTIVE-PERIOD",
+                  paymentMethod: this.getRevenuePaymentMethod(purchase),
                   amount,
                   paymentDate: purchase.purchasedAt || null,
                   activeUntil: purchase.activeUntil || null,
@@ -1002,8 +1019,10 @@ function createDashboardSelectors() {
 
         get filteredRevenueEntries() {
           const selectedStatus = String(this.filters.revenue.status || "ALL").toUpperCase();
+          const selectedMethod = this.filters.revenue.paymentMethod || "ALL";
           const entries = this.revenueEntries.filter((entry) => {
             if (selectedStatus !== "ALL" && entry.status !== selectedStatus) return false;
+            if (selectedMethod !== "ALL" && entry.paymentMethod !== selectedMethod) return false;
             return this.searchValuesMatch([
               entry.name,
               entry.phoneNumber,
@@ -1013,6 +1032,7 @@ function createDashboardSelectors() {
               entry.status === "PAID" ? "Lunas" : "Sebagian",
               entry.paymentType,
               this.getPaymentTypeLabel(entry.paymentType),
+              this.getRevenuePaymentMethodLabel(entry.paymentMethod),
               entry.amount,
               this.formatRupiah(entry.amount),
               entry.paymentDate,
@@ -1026,6 +1046,7 @@ function createDashboardSelectors() {
             period: (entry) => entry.period,
             status: (entry) => entry.status === "PAID" ? "Lunas" : "Sebagian",
             paymentType: (entry) => this.getPaymentTypeLabel(entry.paymentType),
+            paymentMethod: (entry) => this.getRevenuePaymentMethodLabel(entry.paymentMethod),
             amount: (entry) => Number(entry.amount || 0),
             paymentDate: (entry) => this.getSortTimestamp(entry.paymentDate),
           });
@@ -1055,13 +1076,14 @@ function createDashboardSelectors() {
 
         exportRevenueReport() {
           const rows = [
-            ["Periode", "Pelanggan", "Nomor WhatsApp", "Status", "Jenis Pembayaran", "Pendapatan Tercatat", "Tanggal Pembayaran", "Aktif Sampai"],
+            ["Periode", "Pelanggan", "Nomor WhatsApp", "Status", "Jenis Pembayaran", "Metode Pembayaran", "Pendapatan Tercatat", "Tanggal Pembayaran", "Aktif Sampai"],
             ...this.filteredRevenueEntries.map((entry) => [
               this.getRevenuePeriodLabel(entry.period),
               entry.name,
               entry.phoneNumber,
               entry.status === "PAID" ? "Lunas" : "Sebagian",
               this.getPaymentTypeLabel(entry.paymentType),
+              this.getRevenuePaymentMethodLabel(entry.paymentMethod),
               entry.amount,
               entry.paymentDate ? this.formatDateTime(entry.paymentDate) : "Belum tercatat",
               entry.activeUntil ? this.formatDateTime(entry.activeUntil) : "-",
@@ -1943,12 +1965,14 @@ function createDashboardSelectors() {
         get hasRevenueFilters() {
           return Boolean(String(this.filters.revenue.search || "").trim())
             || String(this.filters.revenue.status || "ALL") !== "ALL"
+            || (this.filters.revenue.paymentMethod || "ALL") !== "ALL"
             || this.hasChangedRevenueDateRange();
         },
 
         resetRevenueFilters() {
           this.filters.revenue.search = "";
           this.filters.revenue.status = "ALL";
+          this.filters.revenue.paymentMethod = "ALL";
           this.resetPage("revenue");
           this.restoreRevenueDateRange();
         },
