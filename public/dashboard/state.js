@@ -556,6 +556,7 @@ function createDashboardState() {
             phoneNumber: "",
             linkedApHost: "",
             billingCycle: "PREPAID",
+            paymentMethod: "",
             mikrotikUsername: "",
             mikrotikProfile: "",
             mikrotikPassword: "",

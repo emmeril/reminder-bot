@@ -1212,6 +1212,8 @@ input:focus, textarea:focus, select:focus, .currency-input-group:focus-within {
 .customer-tabs > button.active .customer-tab-icon { background: var(--primary); }
 .dashboard-modal-overlay { background: rgba(15,23,42,.58) !important; backdrop-filter: blur(2px) !important; }
 .dashboard-modal-overlay > div { border: 1px solid var(--border) !important; border-radius: 12px !important; box-shadow: 0 24px 60px rgba(15,23,42,.18) !important; }
+.contact-create-dialog { max-height: calc(100dvh - 3rem); overflow-y: auto; }
+.contact-create-payment-method { min-height: 44px; cursor: pointer; border-color: #64748b !important; }
 
 .login-page { padding: 24px; background: #f3f5f8; }
 .login-shell { width: min(440px,100%); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 16px 44px rgba(16,24,40,.09); }

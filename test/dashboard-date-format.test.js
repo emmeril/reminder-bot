@@ -613,6 +613,22 @@ test("form pelanggan menampilkan prabayar saja dan label siklus selalu prabayar"
   assert.doesNotMatch(html, /x-model="forms\.contact\.billingCycle"/);
   assert.doesNotMatch(html, /x-model="forms\.contactEdit\.billingCycle"/);
 });
+test("form pelanggan mengirim metode pembayaran dan mengosongkan pilihan setelah disimpan", async () => {
+  const app = createDashboardApp();
+  Object.assign(app.forms.contact, { name: "Pelanggan Baru", phoneNumber: "6281234567000", paymentMethod: "cash" });
+  app.api = async (url, options) => {
+    assert.equal(url, "/api/contacts");
+    assert.equal(options.method, "POST");
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.paymentMethod, "cash");
+    return payload;
+  };
+  app.notify = () => {};
+
+  await app.createContact();
+
+  assert.equal(app.forms.contact.paymentMethod, "");
+});
 test("tombol pembayaran prabayar menyebut paket dan harga", () => {
   const app = createDashboardApp();
   const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");

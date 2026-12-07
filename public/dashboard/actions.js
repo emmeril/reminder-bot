@@ -6,6 +6,7 @@ function createDashboardActions() {
             phoneNumber: this.forms.contact.phoneNumber,
             linkedApHost: this.forms.contact.linkedApHost,
             billingCycle: this.forms.contact.billingCycle,
+            paymentMethod: this.forms.contact.paymentMethod,
           };
         },
 

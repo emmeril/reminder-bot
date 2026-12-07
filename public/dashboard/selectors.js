@@ -118,6 +118,7 @@ function createDashboardSelectors() {
             phoneNumber: "",
             linkedApHost: "",
             billingCycle: "PREPAID",
+            paymentMethod: "",
           };
         },
 

@@ -1934,6 +1934,12 @@ class CustomerDataManager extends DataManagerCore {
       if (!name) throw new Error("Nama kontak wajib diisi.");
       if (!isValidPhoneNumber(phoneNumber)) throw new Error("Nomor kontak harus berformat 628xxx.");
       if (this.hasContactPhone(phoneNumber)) throw new Error("Nomor kontak sudah digunakan.");
+      const paymentMethod = normalizeManualPaymentMethod(payload.paymentMethod);
+      if (payload.paymentMethod !== undefined && !paymentMethod) {
+        const error = new Error("Pilih metode pembayaran Transfer Bank atau Tunai.");
+        error.statusCode = 400;
+        throw error;
+      }
 
       const now = new Date().toISOString();
       const initialServiceSchedule = addMonthsSafely(now, 1, this.getTimezone()).toISOString();
@@ -1964,12 +1970,18 @@ class CustomerDataManager extends DataManagerCore {
           activeFrom: now,
           activeUntil: initialServiceSchedule,
           paymentProvider: "manual",
+          paymentMethod,
         }] : [],
         paymentStatus: PAYMENT_STATUS.PAID,
         paymentDate: now,
         paymentType: PAYMENT_TYPES.ACTIVE_PERIOD,
         paymentMonths: {
-          [initialPeriod]: { status: PAYMENT_STATUS.PAID, paidDate: now, paymentType: PAYMENT_TYPES.ACTIVE_PERIOD },
+          [initialPeriod]: {
+            status: PAYMENT_STATUS.PAID,
+            paidDate: now,
+            paymentType: PAYMENT_TYPES.ACTIVE_PERIOD,
+            paymentMethod,
+          },
         },
         linkedApHost,
         ...hotspotFields,

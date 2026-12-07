@@ -128,3 +128,39 @@ test("metode pembayaran manual wajib valid sebelum reservasi pembelian", async (
   const result = await web.purchaseActivePeriod(contact.id, requestId, "bank_transfer");
   assert.equal(result.purchase.paymentMethod, "bank_transfer");
 });
+
+test("metode pembayaran pertama pelanggan tetap tersimpan setelah database dibuka ulang", async (t) => {
+  const { manager } = await fixture(t);
+  const withoutRate = await manager.addContact({
+    name: "Pelanggan Transfer",
+    phoneNumber: "6281234567891",
+    paymentMethod: "bank_transfer",
+  });
+  const withRate = await manager.addContact({
+    name: "Pelanggan Tunai",
+    phoneNumber: "6281234567892",
+    monthlyPaymentAmount: 100000,
+    paymentMethod: "cash",
+  });
+
+  const reopened = new DataManager({ push() {} });
+  await reopened.initDatabase();
+  try {
+    await reopened.loadFromDatabase();
+    const storedWithoutRate = reopened.getContact(withoutRate.id);
+    assert.equal(Object.values(storedWithoutRate.paymentMonths)[0].paymentMethod, "bank_transfer");
+    assert.equal(storedWithoutRate.activePeriodPurchases.length, 0);
+    assert.equal(reopened.getContact(withRate.id).activePeriodPurchases[0].paymentMethod, "cash");
+  } finally {
+    await reopened.close();
+  }
+});
+
+test("pendaftaran pelanggan menolak metode pembayaran manual yang tidak valid", async (t) => {
+  const { manager } = await fixture(t);
+  const phoneNumber = "6281234567891";
+  await assert.rejects(() => manager.addContact({ name: "Pelanggan Uji", phoneNumber, paymentMethod: "midtrans" }), {
+    statusCode: 400,
+  });
+  assert.equal(manager.findContactByPhone(phoneNumber), undefined);
+});
