@@ -62,6 +62,10 @@ class BaileysProvider extends WhatsAppProvider {
     return this.manager.setDeliveryStatusHandler?.(handler);
   }
 
+  setIncomingMessageHandler(handler) {
+    this.manager.setIncomingMessageHandler(handler);
+  }
+
   resetPairing(instanceId = null) {
     return this.manager.resetPairing(instanceId);
   }

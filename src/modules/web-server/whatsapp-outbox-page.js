@@ -25,6 +25,7 @@ const STATUSES = {
 const MESSAGE_TYPES = {
   "account-credentials": "Kredensial akun",
   "admin-broadcast": "Broadcast admin",
+  "admin-revenue": "Laporan pendapatan admin",
   "ap-down": "Gangguan AP",
   "billing-reminder": "Pengingat tagihan",
   broadcast: "Broadcast pelanggan",

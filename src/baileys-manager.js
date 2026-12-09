@@ -8,6 +8,8 @@ class BaileysManager {
 
   static deliveryStatusHandler = null;
 
+  static incomingMessageHandler = null;
+
   // Alias berikut mempertahankan kontrak manager lama untuk instalasi dan
   // integrasi yang masih mengakses koneksi pertama secara langsung.
   static get baileys() { return this.getPrimaryConnection().baileys; }
@@ -77,6 +79,7 @@ class BaileysManager {
         authStorage,
         browserName: CONFIG.BAILEYS_BROWSER_NAME,
         onDeliveryStatus: (update) => this.deliveryStatusHandler?.(update),
+        onIncomingMessage: (message) => this.incomingMessageHandler?.(message),
       }));
     }
     return this.connections.get(id);
@@ -91,6 +94,10 @@ class BaileysManager {
     for (const connection of this.connections.values()) {
       connection.setDeliveryStatusHandler((update) => this.deliveryStatusHandler?.(update));
     }
+  }
+
+  static setIncomingMessageHandler(handler) {
+    this.incomingMessageHandler = handler;
   }
 
   static async initialize() {
@@ -122,9 +129,14 @@ class BaileysManager {
   }
 
   static async sendMessage(number, message, options = {}) {
-    const connection = this.selectConnection();
-    if (!connection) {
-      const statuses = this.getInstanceIds().map((id) => this.getConnection(id).getStatus());
+    const instanceIds = this.getInstanceIds();
+    const connection = options.instanceId
+      ? (instanceIds.includes(options.instanceId) ? this.getConnection(options.instanceId) : null)
+      : this.selectConnection();
+    if (!connection?.getStatus().canSend) {
+      const statuses = options.instanceId
+        ? [connection?.getStatus()].filter(Boolean)
+        : instanceIds.map((id) => this.getConnection(id).getStatus());
       const connected = statuses.some((status) => status.deviceReady);
       const error = new Error(connected
         ? "Pengiriman WhatsApp belum diaktifkan dari halaman transport"

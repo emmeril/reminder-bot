@@ -54,6 +54,7 @@ class BaileysConnection {
     this.authStorage = options.authStorage || CONFIG.BAILEYS_AUTH_STORAGE;
     this.browserName = options.browserName || CONFIG.BAILEYS_BROWSER_NAME;
     this.deliveryStatusHandler = options.onDeliveryStatus || null;
+    this.onIncomingMessage = options.onIncomingMessage;
   }
 
   baileys = null;
@@ -238,6 +239,7 @@ class BaileysConnection {
       if (generation !== this.connectionGeneration) return;
       this.handleMessageUpdates(updates, baileys.WAMessageStatus);
     });
+    socket.ev.on("messages.upsert", (upsert) => this.handleIncomingMessages(upsert, socket, generation));
     socket.ev.on("connection.update", (update) => {
       this.handleConnectionUpdate(update, socket, generation).catch((error) => {
         this.updateConnection({
@@ -249,6 +251,43 @@ class BaileysConnection {
     });
 
     return this.connectionCache;
+  }
+
+  async handleIncomingMessages({ type, messages, requestId }, socket, generation) {
+    if (type !== "notify" || requestId || !this.onIncomingMessage) return;
+    for (const message of messages) {
+      if (generation !== this.connectionGeneration) return;
+      const { key } = message;
+      if (!key?.id || key.fromMe !== false || message.broadcast) continue;
+      const content = message.message?.ephemeralMessage?.message ?? message.message;
+      const text = (content?.conversation ?? content?.extendedTextMessage?.text)?.trim();
+      if (!text?.startsWith("/")) continue;
+
+      try {
+        const phone = await this.getIncomingPhone(key, socket);
+        if (generation !== this.connectionGeneration) return;
+        if (phone) await this.onIncomingMessage({ phone, text, messageId: key.id, instanceId: this.id });
+      } catch {
+        console.warn(`[Baileys:${this.id}] Pesan perintah WhatsApp gagal diproses.`);
+      }
+    }
+  }
+
+  async getIncomingPhone(key, socket) {
+    const { user, server } = this.baileys.jidDecode(key.remoteJid) || {};
+    if (server === "s.whatsapp.net" || server === "hosted") {
+      return isValidPhoneNumber(user) ? user : null;
+    }
+    if (server !== "lid" && server !== "hosted.lid") return null;
+
+    const getPhone = (jid) => {
+      const decoded = this.baileys.jidDecode(jid);
+      if (!decoded || !["s.whatsapp.net", "hosted"].includes(decoded.server)) return null;
+      return isValidPhoneNumber(decoded.user) ? decoded.user : null;
+    };
+    return getPhone(key.remoteJidAlt) || getPhone(
+      await socket.signalRepository?.lidMapping?.getPNForLID?.(key.remoteJid)
+    );
   }
 
   getDisconnectCode(lastDisconnect) {

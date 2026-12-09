@@ -8,6 +8,7 @@ const {
 const TelegramManager = require("../../telegram-manager");
 const WhatsAppProviderManager = require("../../whatsapp/provider-manager");
 const WhatsAppOutbox = require("../../whatsapp/outbox");
+const buildRevenueCommandReply = require("./revenue-command");
 const { getHotspotFingerprint, validateOutboxMessage } = require("../../whatsapp/outbox-policy");
 const {
   HOTSPOT_ACCESS_MODES,
@@ -79,6 +80,33 @@ class NotificationBot {
         this.activityLog.push("warn", "whatsapp.outbox", "Konfirmasi pengiriman WhatsApp gagal disimpan.");
       });
     };
+    this.providerManager.setIncomingMessageHandler?.((message) => this.handleRevenueCommand(message));
+  }
+
+  async handleRevenueCommand({ phone, text, messageId, instanceId }) {
+    if (!/^\/pendapatan(?:\s|$)/i.test(text) || !this.dataManager.isAdminRecipient(phone)) return;
+
+    let reply;
+    try {
+      reply = await this.dataManager.withDataLock(() => (
+        this.dataManager.isAdminRecipient(phone) ? buildRevenueCommandReply(text, this.dataManager) : null
+      ));
+    } catch (error) {
+      this.activityLog.push("error", "whatsapp.revenue", "Laporan pendapatan WhatsApp gagal dibuat.", {
+        error: error.message,
+      });
+      reply = "Laporan pendapatan gagal dimuat. Coba lagi nanti.";
+    }
+    if (!reply) return;
+    try {
+      await this.sendMessage(phone, reply, {
+        context: { type: "admin-revenue", instanceId },
+        dedupeKey: [instanceId, messageId],
+        expiresAt: Date.now() + 10 * 60_000,
+      });
+    } catch {
+      this.activityLog.push("warn", "whatsapp.revenue", "Balasan laporan pendapatan WhatsApp gagal dikirim.");
+    }
   }
 
   async recordOutboxOutcome(context, result, { background, phone, message } = {}) {
@@ -646,6 +674,7 @@ class NotificationBot {
   }
 
   async shutdown() {
+    this.providerManager.setIncomingMessageHandler?.(null);
     this.outbox?.stop();
     await this.providerManager.shutdown();
     await this.outbox?.whenIdle();

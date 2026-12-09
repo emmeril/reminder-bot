@@ -223,7 +223,7 @@ function createDashboardState() {
           contacts: { search: "", billingCycle: "ALL", apStatus: "ALL", page: 1, pageSize: 10 },
           contactBilling: { search: "", billingCycle: "ALL", status: "ALL", dueStatus: "ALL", page: 1, pageSize: 10 },
           contactHotspot: { search: "", status: "ALL", page: 1, pageSize: 10 },
-          revenue: { search: "", status: "ALL", paymentMethod: "ALL", page: 1, pageSize: 10 },
+          revenue: { search: "", paymentMethod: "ALL", page: 1, pageSize: 10 },
           voucherRevenue: { search: "", profile: "ALL", page: 1, pageSize: 10 },
           monitorAp: { search: "", status: "ALL", linkStatus: "ALL", page: 1, pageSize: 10 },
           activeUsers: { search: "", profile: "ALL", page: 1, pageSize: 25 },

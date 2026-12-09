@@ -7,6 +7,7 @@ const vm = require("node:vm");
 const scripts = [
   "../public/dashboard/state.js",
   "../public/dashboard/ui.js",
+  "../public/dashboard/customer-revenue.js",
   "../public/dashboard/selectors.js",
   "../public/dashboard/data.js",
   "../public/dashboard/actions.js",
@@ -117,14 +118,14 @@ test("reset filter laporan dan jaringan membersihkan kondisi yang aktif tanpa me
   app.revenueDateFrom = "2026-10-01";
   app.revenueDateTo = "2026-10-31";
   app.activeRevenueTab = "customers";
-  app.filters.revenue = { search: "Alea", status: "PARTIAL", paymentMethod: "cash", page: 4, pageSize: 50 };
+  app.filters.revenue = { search: "Alea", paymentMethod: "cash", page: 4, pageSize: 50 };
   assert.equal(app.hasRevenueFilters, true);
   app.resetRevenueFilters();
   assert.equal(app.hasRevenueFilters, false);
   assert.equal(app.revenueDateFrom, "2026-11-01");
   assert.equal(app.revenueDateTo, "2026-11-08");
   assert.equal(app.revenueRangeError, "");
-  assert.deepEqual({ ...app.filters.revenue }, { search: "", status: "ALL", paymentMethod: "ALL", page: 1, pageSize: 50 });
+  assert.deepEqual({ ...app.filters.revenue }, { search: "", paymentMethod: "ALL", page: 1, pageSize: 50 });
 
   app.filters.voucherRevenue = { search: "vcr", profile: "VCR", page: 3, pageSize: 25 };
   assert.equal(app.hasVoucherRevenueFilters, true);

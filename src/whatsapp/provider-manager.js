@@ -40,6 +40,10 @@ class WhatsAppProviderManager {
     return this.provider.checkPhoneNumber(phone);
   }
 
+  setIncomingMessageHandler(handler) {
+    this.provider.setIncomingMessageHandler?.(handler);
+  }
+
   async getStatus() {
     const status = await this.provider.getStatus();
     const queue = this.queue.getStatus();

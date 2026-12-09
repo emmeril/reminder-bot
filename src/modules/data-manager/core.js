@@ -399,8 +399,12 @@ class DataManagerCore {
     }));
   }
 
+  async withDataLock(operation) {
+    return this.dataMutationLock.runExclusive("data_mutation", operation);
+  }
+
   async withDataMutation(operation) {
-    return this.dataMutationLock.runExclusive("data_mutation", async () => {
+    return this.withDataLock(async () => {
       const snapshot = {
         contacts: structuredClone(this.contacts),
         pelanggan: structuredClone(this.pelanggan),
@@ -1060,9 +1064,9 @@ class DataManagerCore {
     };
   }
 
-  async saveRoles(options = {}) {
+  async saveRoles({ roles = this.roles, ...options } = {}) {
     await this.runSaveOperation(async (transaction) => {
-      const rows = Array.from(this.roles.entries()).map(([phoneNumber, role]) => ({ phoneNumber, role }));
+      const rows = Array.from(roles, ([phoneNumber, role]) => ({ phoneNumber, role }));
       await this.models.Role.destroy({ where: {}, truncate: true, transaction });
       if (rows.length > 0) {
         await this.models.Role.bulkCreate(rows, { transaction });

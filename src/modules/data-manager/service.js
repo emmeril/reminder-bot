@@ -24,6 +24,7 @@ const {
   formatBillingPeriodLabel,
   getBillingPeriodKey,
   getBillingPeriodParts,
+  getDateTimePartsInTimezone,
   getPreviousBillingPeriod,
   isValidTimeZone,
   makeBillingPeriodKey,
@@ -36,6 +37,7 @@ const {
 const CustomerDataManager = require("./customers");
 const { parseAppIconDataUrl } = require("../../branding-icon");
 const { normalizeHotspotProfileName } = require("../vouchers/domain");
+const customerRevenue = require("../../../public/dashboard/customer-revenue");
 
 class DataManager extends CustomerDataManager {
   getSettings() {
@@ -328,6 +330,16 @@ class DataManager extends CustomerDataManager {
         && getBillingPeriodKey(purchase.purchasedAt, this.getTimezone()) === key
       ));
     });
+  }
+
+  getCustomerRevenueSummary({ dateFrom, dateTo }) {
+    const timeZone = this.getTimezone();
+    const entries = customerRevenue.entriesForRange(this.contacts.values(), dateFrom, dateTo, (value) => {
+      if (value == null || value === "") return "";
+      const date = new Date(value);
+      return Number.isFinite(date.getTime()) ? getDateTimePartsInTimezone(date, timeZone).dateKey : "";
+    });
+    return customerRevenue.summarize(entries);
   }
 
   getAllPaymentsHistory() {

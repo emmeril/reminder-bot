@@ -830,12 +830,6 @@ function createDashboardSelectors() {
           return parts ? `${parts.year}-${parts.month}-${parts.day}` : "";
         },
 
-        isDateWithinRevenueRange(value) {
-          if (!this.validateRevenueDateRange()) return false;
-          const dateKey = this.getRevenueDateKey(value);
-          return Boolean(dateKey && dateKey >= this.revenueDateFrom && dateKey <= this.revenueDateTo);
-        },
-
         getRevenueRangeFileSuffix() {
           return this.validateRevenueDateRange()
             ? `${this.revenueDateFrom}-sampai-${this.revenueDateTo}`
@@ -935,94 +929,27 @@ function createDashboardSelectors() {
         },
 
         getRevenuePaymentMethod(payment) {
-          if (payment?.paymentProvider === "midtrans") return "midtrans";
-          if (["bank_transfer", "cash"].includes(payment?.paymentMethod)) return payment.paymentMethod;
-          return "unknown";
+          return customerRevenue.paymentMethod(payment);
         },
 
         getRevenuePaymentMethodLabel(method) {
-          switch (method) {
-            case "bank_transfer": return "Transfer Bank";
-            case "cash": return "Tunai (Cash)";
-            case "midtrans": return "Online (Midtrans)";
-            default: return "Belum tercatat";
-          }
+          const labels = customerRevenue.paymentMethodLabels;
+          return Object.hasOwn(labels, method) ? labels[method] : "Belum tercatat";
         },
 
         get revenueEntries() {
           if (!this.validateRevenueDateRange()) return [];
-
-          return this.contacts
-            .flatMap((contact) => {
-              const entries = [];
-              const purchases = contact.activePeriodPurchases || [];
-              for (const [period, payment] of Object.entries(contact.paymentMonths || {})) {
-                if (!payment || payment.billingPaused) continue;
-                const paymentDate = payment.lastPaymentDate || payment.paidDate || null;
-                if (!this.isDateWithinRevenueRange(paymentDate)) continue;
-                const status = String(payment.status || "UNPAID").toUpperCase();
-                if (status === "PAID" && payment.paymentType === "ACTIVE-PERIOD") {
-                  const paymentTimestamp = this.getSortTimestamp(paymentDate);
-                  const hasPurchase = purchases.some((purchase) => Math.floor(Number(purchase.amount)) > 0
-                    && this.getSortTimestamp(purchase.purchasedAt) === paymentTimestamp);
-                  if (hasPurchase) continue;
-                }
-                const monthlyAmount = Math.max(0, Math.floor(Number(contact.monthlyPaymentAmount) || 0));
-                const recordedAmount = Math.max(0, Math.floor(Number(payment.paidAmount) || 0));
-                const amount = status === "PAID"
-                  ? recordedAmount || monthlyAmount
-                  : recordedAmount;
-                if (amount > 0) {
-                  entries.push({
-                    id: `billing-${contact.id}-${period}`,
-                    contactId: contact.id,
-                    name: contact.name || "-",
-                    phoneNumber: contact.phoneNumber || "-",
-                    period,
-                    status: status === "PAID" ? "PAID" : "PARTIAL",
-                    paymentType: payment.paymentType || null,
-                    paymentMethod: this.getRevenuePaymentMethod(payment),
-                    amount,
-                    paymentDate,
-                    activeUntil: null,
-                  });
-                }
-              }
-
-              for (const purchase of purchases) {
-                if (!this.isDateWithinRevenueRange(purchase.purchasedAt)) continue;
-                const parts = this.getZonedParts(purchase.purchasedAt);
-                if (!parts) continue;
-                const purchasePeriod = `${parts.year}-${parts.month}`;
-                const amount = Math.max(0, Math.floor(Number(purchase.amount) || 0));
-                if (amount <= 0) continue;
-                entries.push({
-                  id: `active-period-${contact.id}-${purchase.id}`,
-                  contactId: contact.id,
-                  name: contact.name || "-",
-                  phoneNumber: contact.phoneNumber || "-",
-                  period: purchasePeriod,
-                  status: "PAID",
-                  paymentType: "ACTIVE-PERIOD",
-                  paymentMethod: this.getRevenuePaymentMethod(purchase),
-                  amount,
-                  paymentDate: purchase.purchasedAt || null,
-                  activeUntil: purchase.activeUntil || null,
-                });
-              }
-              return entries;
-            })
-            .sort((a, b) => {
-              const dateDifference = new Date(b.paymentDate || 0).getTime() - new Date(a.paymentDate || 0).getTime();
-              return dateDifference || a.name.localeCompare(b.name, "id-ID");
-            });
+          return customerRevenue.entriesForRange(
+            this.contacts, this.revenueDateFrom, this.revenueDateTo, (value) => this.getRevenueDateKey(value)
+          ).sort((a, b) => {
+            const dateDifference = new Date(b.paymentDate).getTime() - new Date(a.paymentDate).getTime();
+            return dateDifference || a.name.localeCompare(b.name, "id-ID");
+          });
         },
 
         get filteredRevenueEntries() {
-          const selectedStatus = String(this.filters.revenue.status || "ALL").toUpperCase();
           const selectedMethod = this.filters.revenue.paymentMethod || "ALL";
           const entries = this.revenueEntries.filter((entry) => {
-            if (selectedStatus !== "ALL" && entry.status !== selectedStatus) return false;
             if (selectedMethod !== "ALL" && entry.paymentMethod !== selectedMethod) return false;
             return this.searchValuesMatch([
               entry.name,
@@ -1059,6 +986,10 @@ function createDashboardSelectors() {
 
         get revenueTotal() {
           return this.revenueEntries.reduce((total, entry) => total + entry.amount, 0);
+        },
+
+        get revenuePaymentTotals() {
+          return customerRevenue.summarize(this.revenueEntries).byMethod;
         },
 
         get revenuePaidCount() {
@@ -1965,14 +1896,12 @@ function createDashboardSelectors() {
 
         get hasRevenueFilters() {
           return Boolean(String(this.filters.revenue.search || "").trim())
-            || String(this.filters.revenue.status || "ALL") !== "ALL"
             || (this.filters.revenue.paymentMethod || "ALL") !== "ALL"
             || this.hasChangedRevenueDateRange();
         },
 
         resetRevenueFilters() {
           this.filters.revenue.search = "";
-          this.filters.revenue.status = "ALL";
           this.filters.revenue.paymentMethod = "ALL";
           this.resetPage("revenue");
           this.restoreRevenueDateRange();

@@ -235,6 +235,7 @@ class WhatsAppOutbox {
     try {
       delivery = await this.send(phone, payload.message, {
         beforeSend, minDelayMs: payload.minDelayMs, maxDelayMs: payload.maxDelayMs,
+        instanceId: payload.context?.instanceId,
         maxAttempts: 1, context: { type: row.type, outboxId: id },
       });
     } catch (error) {

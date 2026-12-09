@@ -7,6 +7,7 @@ const vm = require("node:vm");
 const dashboardScriptPaths = [
   "../public/dashboard/state.js",
   "../public/dashboard/ui.js",
+  "../public/dashboard/customer-revenue.js",
   "../public/dashboard/selectors.js",
   "../public/dashboard/data.js",
   "../public/dashboard/actions.js",
@@ -823,7 +824,7 @@ test("laporan pendapatan menghitung pembayaran lunas dan sebagian tanpa bulan je
       phoneNumber: "628111111111",
       monthlyPaymentAmount: 100000,
       paymentMonths: {
-        "2026-10": { status: "PAID", paidDate: "2026-10-10T03:00:00.000Z", paymentType: "CURRENT-ONLY" },
+        "2026-10": { status: "PAID", paidDate: "2026-10-10T03:00:00.000Z", paymentType: "CURRENT-ONLY", paymentMethod: "cash" },
       },
     },
     {
@@ -832,7 +833,7 @@ test("laporan pendapatan menghitung pembayaran lunas dan sebagian tanpa bulan je
       phoneNumber: "628222222222",
       monthlyPaymentAmount: 100000,
       paymentMonths: {
-        "2026-10": { status: "UNPAID", paidAmount: 40000, lastPaymentDate: "2026-10-11T03:00:00.000Z", paymentType: "ARREARS-ONLY" },
+        "2026-10": { status: "UNPAID", paidAmount: 40000, lastPaymentDate: "2026-10-11T03:00:00.000Z", paymentType: "ARREARS-ONLY", paymentMethod: "bank_transfer" },
       },
     },
     {
@@ -866,12 +867,13 @@ test("laporan pendapatan menghitung pembayaran lunas dan sebagian tanpa bulan je
 
   assert.equal(app.revenueEntries.length, 3);
   assert.equal(app.revenueTotal, 260000);
+  assert.deepEqual({ ...app.revenuePaymentTotals }, { cash: 100000, bank_transfer: 40000, midtrans: 0, unknown: 120000 });
   assert.equal(app.revenuePaidCount, 2);
   assert.equal(app.revenuePartialTotal, 40000);
   assert.equal(app.revenueAverage, 86667);
   assert.equal(app.revenueEntries.find((entry) => entry.contactId === "revenue-recorded-amount").amount, 120000);
 
-  app.filters.revenue.status = "PARTIAL";
+  app.filters.revenue.paymentMethod = "bank_transfer";
   assert.equal(app.filteredRevenueEntries.length, 1);
   assert.equal(app.filteredRevenueEntries[0].name, "Pelanggan Sebagian");
 });
@@ -1117,6 +1119,11 @@ test("sidebar dan panel laporan pendapatan tersedia dengan filter serta ekspor",
   assert.equal((html.match(/x-model="revenueDateFrom"/g) || []).length, 2);
   assert.equal((html.match(/x-model="revenueDateTo"/g) || []).length, 2);
   assert.doesNotMatch(html, /x-model="revenuePeriod"/);
+  assert.doesNotMatch(html, /x-model="filters\.revenue\.status"/);
+  const methodFilter = html.match(/<select x-model="filters\.revenue\.paymentMethod"[\s\S]*?<\/select>/)?.[0] || "";
+  assert.deepEqual([...methodFilter.matchAll(/<option value="([^"]+)">/g)].map((option) => option[1]), [
+    "ALL", "cash", "bank_transfer", "midtrans",
+  ]);
   assert.match(html, /exportRevenueReport\(\)/);
   assert.match(html, /exportVoucherRevenueReport\(\)/);
   assert.match(html, /Belum ada pendapatan pelanggan pada rentang tanggal ini/);
@@ -2742,10 +2749,10 @@ test("laporan pelanggan membedakan metode tiap transaksi dan tidak menebak riway
     })),
   }];
   assert.equal(app.revenueTotal, 400000);
+  assert.deepEqual({ ...app.revenuePaymentTotals }, { cash: 100000, bank_transfer: 100000, midtrans: 100000, unknown: 100000 });
   for (const [method, label] of [
     ["bank_transfer", "Transfer Bank"],
     ["cash", "Tunai (Cash)"],
-    ["unknown", "Belum tercatat"],
     ["midtrans", "Online (Midtrans)"],
   ]) {
     app.filters.revenue.paymentMethod = method;
@@ -2753,6 +2760,8 @@ test("laporan pelanggan membedakan metode tiap transaksi dan tidak menebak riway
     assert.equal(app.getRevenuePaymentMethodLabel(app.filteredRevenueEntries[0].paymentMethod), label);
   }
   app.filters.revenue.paymentMethod = "ALL";
+  assert.equal(app.filteredRevenueEntries.length, 4);
+  assert.ok(app.filteredRevenueEntries.some((entry) => entry.paymentMethod === "unknown"));
   app.filters.revenue.search = "Tunai";
   assert.equal(app.filteredRevenueEntries.length, 1);
   assert.equal(app.filteredRevenueEntries[0].paymentMethod, "cash");

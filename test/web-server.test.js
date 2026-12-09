@@ -184,6 +184,7 @@ test("aset dashboard berversi disimpan di cache dan aset tanpa versi divalidasi 
     "app.js",
     "dashboard/state.js",
     "dashboard/ui.js",
+    "dashboard/customer-revenue.js",
     "dashboard/selectors.js",
     "dashboard/data.js",
     "dashboard/actions.js",

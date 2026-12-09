@@ -154,6 +154,9 @@ function validateCredentials(context, contact, dataManager, secret) {
 }
 
 async function validateOutboxMessage({ phone, context }, dependencies) {
+  if (context?.type === "admin-revenue") {
+    return dependencies.dataManager.isAdminRecipient(phone) ? null : "Nomor tujuan sudah tidak terdaftar sebagai admin.";
+  }
   if (context?.contactId == null) return null;
   const { dataManager, secret } = dependencies;
   const contact = dataManager.getContact(context.contactId);

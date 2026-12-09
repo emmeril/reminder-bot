@@ -3276,13 +3276,15 @@ class CustomerDataManager extends DataManagerCore {
       .sort();
   }
 
+  isAdminRecipient(phone) {
+    return Boolean(phone && this.getAdminRecipients().some((number) => normalizePhoneNumber(number) === phone));
+  }
+
   async setAdminRecipients(numbers) {
     return this.withDataMutation(async () => {
-      this.roles = new Map();
-      for (const number of numbers) {
-        this.roles.set(number, "admin");
-      }
-      await this.saveRoles();
+      const roles = new Map(Array.from(numbers, (number) => [number, "admin"]));
+      await this.saveRoles({ roles });
+      this.roles = roles;
       return this.getAdminRecipients();
     });
   }
